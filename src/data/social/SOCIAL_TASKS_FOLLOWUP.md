@@ -31,7 +31,9 @@ Paused mid-slice to return to **Lewd Lab**. Resume from here when social content
 
 Catalog handlers are fully wired (stub handler remains only for unknown ids).
 
-Pipeline: **Assign task (plan on board) → Pass Time advances world + drips continuous task effects → completion mutations/flags → ST decay crystallizes LT**.
+Pipeline: **Assign task (plan on board) → Pass Time advances world + drips continuous task effects → completion mutations/flags → ST decay crystallizes LT** (+ emotion weather fade → pressure chips).
+
+**ST-first (locked):** social events default to emotion weather + relationship ST; direct LT / emotional-pressure writes are exceptions. Principle + per-task audit: `SOCIAL_ST_FIRST.md`. Migration not started — `planSocialTask` still uses `mutualFamiliarity` / `mutualTrust` (LT) and many pride/belonging/shame pressure pushes; **zero** emotion writers on tasks yet.
 
 Camp/travel chores are relationship + pressure only (no camp-readiness / map state meters yet). Personality-clash irritation on set-up deferred. Scout injury = stress exposure only (no wound roll).
 
@@ -54,9 +56,14 @@ Smokes: `npx tsx scripts/smokeSocialTaskClock.ts`, `npx tsx scripts/smokeSocialC
 9. Partner-required soft-fail is in resolver; keep UX + logs consistent as catalog grows.
 10. Optional: set-up-camp personality-clash irritation gated by mood/temperament.
 11. Scout: real map/travel intel state + optional wound risk roll (replacing stress-only hazard).
-12. ~~Fleeting mood swings~~ **Done** (2026-11-04): embarrassment/fluster/thrill/spooked/smug on `socialStats.dynamic.moodSwings`; mood tint + ST overlay; Pass Time decay; Lab nudges + public kiss lover/hostile. Smoke: `npx tsx scripts/smokeFleetingMoodSwings.ts`.
+12. ~~Fleeting mood swings~~ **Absorbed into emotion weather** (2026-04): `socialStats.dynamic.emotions`; mood tint + ST overlay + public kiss + Pass Time crystallize. Smoke: `npx tsx scripts/smokeEmotionAbsorb.ts`.
 13. ~~LT social gates~~ **Done** (2026-11-04): soft LT budget gates `share_watch` / `bathe_together` / `tend_wounds`; chores ungated. `socialBondGate.ts`. Smoke: `npx tsx scripts/smokeSocialBondGate.ts`. Outcome mults still deferred.
 14. LT aggregate → durable pressure biases — **paused** (prefer LT→interaction quality→pressures).
+15. ~~**ST-first principle + audit**~~ **Done** (docs only): `SOCIAL_ST_FIRST.md`. **Next:** migrate `planSocialTask` — emotion deltas on plans; replace `mutualFamiliarity`/`mutualTrust` with ST; rewire pride/belonging/shame/(mood)stress through emotions; keep energy + hazard stress as exceptions.
+16. ~~**Formulaic beat feel schema**~~ **Done** (types + catalog fill): `BeatFeelParams` / `roleMap` / `genderCode` on templates; design `SOCIAL_BEAT_FORMULA.md`.
+17. ~~**Matrices + resolveBeatEffects**~~ **Done**: `beatFeelMatrices.ts`, gender/temperament helpers, `resolveBeatEffects.ts`; smoke `npx tsx scripts/smokeBeatFormula.ts`.
+18. ~~**Wire formula into planner / lab**~~ **Done**: `planSocialTask` uses formula for emotions+ST+energy/hazard; logistics flags/mutations only; `TaskEffectBundle.emotions` drips on Pass Time; Planned effects show emotion lines.
+19. ~~**Feel-only catalog expansion**~~ **Done**: +34 beats in `socialBeatCatalogExpand.ts` (44 total); soft gates on intimate/vulnerable ids; smoke `npx tsx scripts/smokeBeatCatalogExpand.ts`. **Next:** felt debug preview; outcome-branch beats (betrayal, reject, cheat); filters in lab list if needed.
 
 ### Shape / architecture (later)
 

@@ -34,6 +34,18 @@ export const SOCIAL_BOND_GATE_TUNING = {
      * the patient/healer pair is mutually terrified / hostile-cold.
      */
     tend_wounds: 22,
+    /** Feel-only expansion — soft intimate / vulnerable talk. */
+    confide_on_watch: 30,
+    confess_fear: 30,
+    confess_romantic_interest: 32,
+    share_bedroll_warmth: 36,
+    dance_together: 30,
+    held_gaze: 28,
+    quiet_sit_together: 26,
+    stargaze: 28,
+    tell_story_vulnerable: 30,
+    comfort_in_grief: 26,
+    sit_fever_vigil: 24,
   } as Record<string, number>,
 } as const;
 

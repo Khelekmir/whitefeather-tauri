@@ -8,7 +8,7 @@
 import type { MoodReceptivity } from '../../data/social/moodClasses';
 import type { ShortTermRelationshipId } from '../../data/social/relationships';
 import type { Unit as DetailedUnit } from '../../types/characters';
-import { readMoodSwing } from './fleetingMoodSwingState';
+import { readEmotion } from './emotionState';
 import {
   levelsFromUnit,
   resolveMood,
@@ -46,11 +46,11 @@ export const MOOD_ST_AFFECT_OVERLAY = {
   belongingBondGain: 0.18,
   /** Very high stress mildly dampens bond gains. */
   stressBondDamp: 0.1,
-  /** Fleeting embarrassment / spooked → friction vulnerability. */
-  swingFrictionGain: 0.16,
-  /** Fluster / thrill → soft bond openness; embarrassment damps bond. */
-  swingBondFlusterGain: 0.12,
-  swingBondEmbarrassmentDamp: 0.14,
+  /** Embarrassment / fear weather → friction vulnerability. */
+  emotionFrictionGain: 0.16,
+  /** Love / arousal / joy → soft bond openness; embarrassment damps bond. */
+  emotionBondOpenGain: 0.12,
+  emotionBondEmbarrassmentDamp: 0.14,
   /** Clamp on final class×affect mult. */
   multMin: 0.55,
   multMax: 1.45,
@@ -64,7 +64,7 @@ function clampMult(n: number): number {
 }
 
 /**
- * Smooth overlay from live meters + fleeting swings. Mid meters ≈ 1.0.
+ * Smooth overlay from live meters + emotion weather. Mid meters ≈ 1.0.
  * Only friction + bond are live; chore/talk return 1.
  */
 export function affectReceptivityOverlay(
@@ -77,16 +77,17 @@ export function affectReceptivityOverlay(
   const bHi = softHigh(levels.belonging);
   const bLo = softLow(levels.belonging);
 
-  const emb = writer ? softHigh(readMoodSwing(writer, 'embarrassment')) : 0;
-  const fluster = writer ? softHigh(readMoodSwing(writer, 'fluster')) : 0;
-  const thrill = writer ? softHigh(readMoodSwing(writer, 'thrill')) : 0;
-  const spooked = writer ? softHigh(readMoodSwing(writer, 'spooked')) : 0;
+  const emb = writer ? softHigh(readEmotion(writer, 'embarrassment')) : 0;
+  const love = writer ? softHigh(readEmotion(writer, 'love')) : 0;
+  const arousal = writer ? softHigh(readEmotion(writer, 'arousal')) : 0;
+  const joy = writer ? softHigh(readEmotion(writer, 'joy')) : 0;
+  const fear = writer ? softHigh(readEmotion(writer, 'fear')) : 0;
 
   if (channel === 'friction') {
     return (
       1 +
       O.stressFrictionGain * (sHi - 0.35) +
-      O.swingFrictionGain * (0.65 * emb + 0.55 * spooked)
+      O.emotionFrictionGain * (0.65 * emb + 0.55 * fear)
     );
   }
   if (channel === 'bond') {
@@ -94,8 +95,8 @@ export function affectReceptivityOverlay(
       1 +
       O.belongingBondGain * (bHi - bLo) -
       O.stressBondDamp * Math.max(0, sHi - 0.55) +
-      O.swingBondFlusterGain * (0.7 * fluster + 0.45 * thrill) -
-      O.swingBondEmbarrassmentDamp * emb
+      O.emotionBondOpenGain * (0.55 * love + 0.35 * arousal + 0.35 * joy) -
+      O.emotionBondEmbarrassmentDamp * emb
     );
   }
   return 1;

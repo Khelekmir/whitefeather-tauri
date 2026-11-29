@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   getDetailedCharacter,
@@ -67,16 +73,18 @@ import {
   snapshotDurablePressures,
 } from './utils/social/durablePressureState';
 import {
-  FLEETING_MOOD_SWINGS,
-  type FleetingMoodSwingId,
-} from './data/social/fleetingMoodSwings';
+  UNIT_EMOTIONS,
+  type UnitEmotionId,
+} from './data/social/emotionCatalog';
 import {
-  applyPublicExposureSwing,
-  driftMoodSwings,
-  listSalientMoodSwings,
-  nudgeMoodSwing,
-  readMoodSwing,
-} from './utils/social/fleetingMoodSwingState';
+  EMOTION_STATE_TUNING,
+  applyPublicExposureEmotions,
+  driftEmotionsAndApplyPressures,
+  listSalientEmotions,
+  nudgeEmotionsBiased,
+  readEmbarrassmentCrystalContext,
+  readEmotion,
+} from './utils/social/emotionState';
 import { PRESSURE_DRIFT_TUNING } from './utils/social/pressureDriftTuning';
 import { RELATIONSHIP_DRIFT_TUNING } from './utils/social/relationshipDriftTuning';
 import {
@@ -185,6 +193,144 @@ const smallBtn: CSSProperties = {
   cursor: 'pointer',
 };
 
+function useSessionOpen(
+  id: string,
+  defaultOpen: boolean
+): [boolean, (next: boolean) => void] {
+  const key = `socialLab.open.${id}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      const v = sessionStorage.getItem(key);
+      if (v === '1') return true;
+      if (v === '0') return false;
+    } catch {
+      /* ignore */
+    }
+    return defaultOpen;
+  });
+  const set = (next: boolean) => {
+    setOpen(next);
+    try {
+      sessionStorage.setItem(key, next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  };
+  return [open, set];
+}
+
+/** Collapsible lab window; open/closed remembered for the browser session. */
+function CollapsibleLabSection({
+  id,
+  title,
+  defaultOpen,
+  summary,
+  children,
+}: {
+  id: string;
+  title: string;
+  defaultOpen: boolean;
+  /** Shown on the header when collapsed. */
+  summary?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useSessionOpen(id, defaultOpen);
+  return (
+    <section style={cardStyle}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        style={{
+          all: 'unset',
+          display: 'flex',
+          alignItems: 'baseline',
+          justifyContent: 'space-between',
+          gap: 12,
+          width: '100%',
+          cursor: 'pointer',
+          boxSizing: 'border-box',
+        }}
+      >
+        <span style={{ fontSize: '1.1rem', fontWeight: 650, color: '#7dd3fc' }}>
+          <span style={{ opacity: 0.7, marginRight: 8 }}>{open ? '▼' : '▶'}</span>
+          {title}
+        </span>
+        {!open && summary ? (
+          <span
+            style={{
+              fontSize: 12,
+              opacity: 0.55,
+              textAlign: 'right',
+              maxWidth: '55%',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {summary}
+          </span>
+        ) : null}
+      </button>
+      {open ? <div style={{ marginTop: 14 }}>{children}</div> : null}
+    </section>
+  );
+}
+
+function PassTimeBar({
+  onPassHours,
+}: {
+  onPassHours: (hours: number, opts?: { sleeping?: boolean }) => void;
+}) {
+  return (
+    <section style={{ ...cardStyle, marginBottom: 0 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <div>
+          <h2 style={{ margin: 0, fontSize: '1.1rem', color: '#7dd3fc' }}>Pass Time</h2>
+          <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.6 }}>
+            Shared camp clock — weather, cloth, body, pressures, emotions, tasks, relationships.
+          </p>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {(
+            [
+              [5 / 60, '5 min'],
+              [0.25, '15 min'],
+              [1, '1 h'],
+              [3, '3 h'],
+              [8, '8 h'],
+            ] as const
+          ).map(([hours, label]) => (
+            <button
+              key={label}
+              type="button"
+              style={smallBtn}
+              onClick={() => onPassHours(hours)}
+            >
+              Pass {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            style={{ ...smallBtn, borderColor: 'rgba(125, 211, 252, 0.45)' }}
+            onClick={() => onPassHours(8, { sleeping: true })}
+            title="8h sleep — leukorrhea cloth gets sleep pool mult"
+          >
+            Sleep 8 h
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function cloneWardrobe(id: string): {
   unit: DetailedUnit;
   itemsById: Record<string, Item>;
@@ -271,8 +417,8 @@ function Pill({ children }: { children: string }) {
 function PersonalityPanel({ unit }: { unit: DetailedUnit }) {
   const s = unit.socialStats.static;
   return (
-    <section style={cardStyle}>
-      <h2 style={{ margin: '0 0 10px', fontSize: '1.1rem', color: '#7dd3fc' }}>Personality</h2>
+    <div>
+      <h3 style={{ margin: '0 0 10px', fontSize: '1rem', color: '#7dd3fc' }}>Personality</h3>
       <div style={{ fontSize: 13, lineHeight: 1.55 }}>
         <div>
           <span style={{ opacity: 0.55 }}>Personality · </span>
@@ -293,7 +439,7 @@ function PersonalityPanel({ unit }: { unit: DetailedUnit }) {
       <div style={{ marginTop: 12, fontSize: 11, opacity: 0.55 }}>
         Temperament sets default pressure baselines/rates; character pressureMods specialize them.
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -338,10 +484,10 @@ function WeatherPanel({
   const combatIll = useMemo(() => illnessCombatMult(unit), [unit]);
 
   return (
-    <section style={cardStyle}>
-      <h2 style={{ margin: '0 0 8px', fontSize: '1.1rem', color: '#7dd3fc' }}>
+    <div>
+      <h3 style={{ margin: '0 0 8px', fontSize: '1rem', color: '#7dd3fc' }}>
         Weather & body temp
-      </h2>
+      </h3>
       <p style={{ margin: '0 0 12px', fontSize: 12, opacity: 0.65, lineHeight: 1.45 }}>
         Climate (°F) soaks worn cloth and drifts core / skin on Pass Time. Cloak size
         sets rain wrap coverage; once the cloak is half-soaked, 15% bleeds through.
@@ -469,7 +615,7 @@ function WeatherPanel({
           </button>
         ))}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -531,10 +677,10 @@ function GearWetPanel({
   }, [unit, itemsById]);
 
   return (
-    <section style={cardStyle}>
-      <h2 style={{ margin: '0 0 8px', fontSize: '1.1rem', color: '#7dd3fc' }}>
+    <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+      <h3 style={{ margin: '0 0 8px', fontSize: '1rem', color: '#7dd3fc' }}>
         Clothes & damp
-      </h2>
+      </h3>
       <p style={{ margin: '0 0 12px', fontSize: 12, opacity: 0.65, lineHeight: 1.45 }}>
         Rain hits uncovered fraction of each slot (cloak size wrap). After the cloak is
         50% wet, covered cloth takes 15% through. Undershirt/underwear stay rain-dry until
@@ -665,18 +811,105 @@ function GearWetPanel({
           </div>
         </>
       ) : null}
-    </section>
+    </div>
+  );
+}
+
+function EmotionsPanel({
+  unit,
+  onNudgeEmotion,
+  onPublicExposure,
+}: {
+  unit: DetailedUnit;
+  onNudgeEmotion: (id: UnitEmotionId, delta: number) => void;
+  onPublicExposure: (kind: 'lover' | 'hostile') => void;
+}) {
+  const salient = listSalientEmotions(unit);
+  const embCtx = readEmbarrassmentCrystalContext(unit);
+  const colors: Record<UnitEmotionId, string> = {
+    joy: '#fde047',
+    sorrow: '#7dd3fc',
+    anger: '#fb7185',
+    fear: '#c4b5fd',
+    love: '#f9a8d4',
+    surprise: '#67e8f9',
+    arousal: '#e879f9',
+    embarrassment: '#fdba74',
+  };
+
+  return (
+    <div>
+      <h3 style={{ margin: '0 0 6px', fontSize: '1rem', color: '#fda4af' }}>Emotion weather</h3>
+      <p style={{ margin: '0 0 12px', fontSize: 12, opacity: 0.65 }}>
+        Unit-local cast (0–100). Lab nudges use expression bias from durables. Pass Time fades
+        meters into pressure chips (λ={EMOTION_STATE_TUNING.lambdaPerHour}/h). Embarrassment
+        crystallize frame:{' '}
+        <strong>{embCtx}</strong>
+        {embCtx === 'neutral' ? ' (beats can set lover / hostile)' : ''}.
+      </p>
+      {salient.length > 0 ? (
+        <div style={{ marginBottom: 10, fontSize: 12 }}>
+          {salient.map((s) => (
+            <Pill key={s.id}>{`${s.id} ${s.value.toFixed(0)}`}</Pill>
+          ))}
+        </div>
+      ) : (
+        <div style={{ marginBottom: 10, fontSize: 11, opacity: 0.45 }}>None salient</div>
+      )}
+      {UNIT_EMOTIONS.map((row) => {
+        const v = readEmotion(unit, row.id);
+        return (
+          <div key={row.id} style={{ marginBottom: 12 }}>
+            <StatBar
+              label={`${row.label}${row.crystallizeClass === 'intensifier' ? ' · intensifier' : ''}`}
+              value={Math.round(v)}
+              color={colors[row.id]}
+            />
+            <div style={{ fontSize: 10, opacity: 0.55, marginTop: -6, marginBottom: 4 }}>
+              {row.blurb}
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" style={smallBtn} onClick={() => onNudgeEmotion(row.id, 25)}>
+                +25
+              </button>
+              <button type="button" style={smallBtn} onClick={() => onNudgeEmotion(row.id, 10)}>
+                +10
+              </button>
+              <button type="button" style={smallBtn} onClick={() => onNudgeEmotion(row.id, -10)}>
+                −10
+              </button>
+            </div>
+          </div>
+        );
+      })}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+        <button
+          type="button"
+          style={smallBtn}
+          onClick={() => onPublicExposure('lover')}
+          title="Embarrassment + love/arousal/joy + durable pride; crystallize frame lover"
+        >
+          Public kiss (lover)
+        </button>
+        <button
+          type="button"
+          style={smallBtn}
+          onClick={() => onPublicExposure('hostile')}
+          title="Embarrassment + durable shame; crystallize frame hostile"
+        >
+          Public kiss (hostile)
+        </button>
+      </div>
+    </div>
   );
 }
 
 function DurablePressuresPanel({
   unit,
   onNudge,
-  onPassHours,
 }: {
   unit: DetailedUnit;
   onNudge: (id: PersonalizedPressureId, delta: number) => void;
-  onPassHours: (hours: number, opts?: { sleeping?: boolean }) => void;
 }) {
   const snap = snapshotDurablePressures(unit);
   const labels: Record<PersonalizedPressureId | 'painLoad', string> = {
@@ -701,10 +934,10 @@ function DurablePressuresPanel({
   };
 
   return (
-    <section style={cardStyle}>
-      <h2 style={{ margin: '0 0 8px', fontSize: '1.1rem', color: '#7dd3fc' }}>
+    <div>
+      <h3 style={{ margin: '0 0 6px', fontSize: '1rem', color: '#7dd3fc' }}>
         Durable pressures
-      </h2>
+      </h3>
       <p style={{ margin: '0 0 12px', fontSize: 12, opacity: 0.65 }}>
         Meters drift toward a <strong>dynamic baseline</strong>; that baseline wanders up to ±
         {PRESSURE_DRIFT_TUNING.baselineWanderMax} from a fixed <strong>anchor</strong> (temperament ×
@@ -713,32 +946,6 @@ function DurablePressuresPanel({
         {PRESSURE_DRIFT_TUNING.baselineAnchorFraction}). λ=
         {PRESSURE_DRIFT_TUNING.idleLambdaPerHour}/h. Pain load is derived — no drift.
       </p>
-      <h3 style={{ margin: '0 0 6px', fontSize: 11, opacity: 0.65, letterSpacing: 0.4 }}>
-        PASS TIME
-      </h3>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-        {(
-          [
-            [5 / 60, '5 min'],
-            [0.25, '15 min'],
-            [1, '1 h'],
-            [3, '3 h'],
-            [8, '8 h'],
-          ] as const
-        ).map(([hours, label]) => (
-          <button key={label} type="button" style={smallBtn} onClick={() => onPassHours(hours)}>
-            Pass {label}
-          </button>
-        ))}
-        <button
-          type="button"
-          style={{ ...smallBtn, borderColor: 'rgba(125, 211, 252, 0.45)' }}
-          onClick={() => onPassHours(8, { sleeping: true })}
-          title="8h sleep — leukorrhea cloth gets sleep pool mult"
-        >
-          Sleep 8 h
-        </button>
-      </div>
       {PERSONALIZED_PRESSURES.map((id) => {
         const v = snap.values[id];
         const p = snap.profile[id];
@@ -777,7 +984,7 @@ function DurablePressuresPanel({
           from itemized health · band {snap.bands.painLoad} · no character rate mods / no nudge
         </div>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -787,16 +994,12 @@ function MoodPanel({
   onToggleCompare,
   flipSexPreview,
   onToggleFlipSex,
-  onNudgeSwing,
-  onPublicExposure,
 }: {
   unit: DetailedUnit;
   compareBlend: boolean;
   onToggleCompare: () => void;
   flipSexPreview: boolean;
   onToggleFlipSex: () => void;
-  onNudgeSwing: (id: FleetingMoodSwingId, delta: number) => void;
-  onPublicExposure: (kind: 'lover' | 'hostile') => void;
 }) {
   const voiceSex = flipSexPreview ? (unit.sex === 'F' ? 'M' : 'F') : unit.sex;
   const resolved = flipSexPreview
@@ -805,12 +1008,9 @@ function MoodPanel({
   const alt = compareBlend
     ? resolveMoodAsBlend(unit, 'Melancholic-Phlegmatic', voiceSex)
     : null;
-  const salient = listSalientMoodSwings(unit);
 
   return (
-    <section style={cardStyle}>
-      <h2 style={{ margin: '0 0 10px', fontSize: '1.1rem', color: '#7dd3fc' }}>Mood</h2>
-
+    <div>
       <div
         style={{
           marginBottom: 14,
@@ -821,7 +1021,7 @@ function MoodPanel({
         }}
       >
         <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 4 }}>
-          From durable pressures × fleeting swings × temperament × sex ({voiceSex}
+          From durable pressures × emotion weather × temperament × sex ({voiceSex}
           {flipSexPreview ? ' preview' : ''})
         </div>
         <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#bbf7d0' }}>
@@ -861,60 +1061,6 @@ function MoodPanel({
         ) : null}
       </div>
 
-      <div style={{ marginBottom: 14 }}>
-        <h3 style={{ margin: '0 0 6px', fontSize: 11, opacity: 0.65, letterSpacing: 0.4 }}>
-          FLEETING SWINGS
-        </h3>
-        <p style={{ margin: '0 0 8px', fontSize: 11, opacity: 0.55 }}>
-          Fast-decay emotions (≠ durable shame/pride). Tint mood + ST bond/friction
-          overlay. Pass Time decays them quickly.
-        </p>
-        {salient.length > 0 ? (
-          <div style={{ marginBottom: 8, fontSize: 12 }}>
-            {salient.map((s) => (
-              <Pill key={s.id}>{`${s.id} ${s.value.toFixed(0)}`}</Pill>
-            ))}
-          </div>
-        ) : (
-          <div style={{ marginBottom: 8, fontSize: 11, opacity: 0.45 }}>None salient</div>
-        )}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-          {FLEETING_MOOD_SWINGS.map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              style={smallBtn}
-              title={row.blurb}
-              onClick={() => onNudgeSwing(row.id, 25)}
-            >
-              {row.label} +25
-              <span style={{ opacity: 0.55 }}>
-                {' '}
-                ({readMoodSwing(unit, row.id).toFixed(0)})
-              </span>
-            </button>
-          ))}
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          <button
-            type="button"
-            style={smallBtn}
-            onClick={() => onPublicExposure('lover')}
-            title="Embarrassment + fluster + durable pride"
-          >
-            Public kiss (lover)
-          </button>
-          <button
-            type="button"
-            style={smallBtn}
-            onClick={() => onPublicExposure('hostile')}
-            title="Embarrassment + durable shame"
-          >
-            Public kiss (hostile)
-          </button>
-        </div>
-      </div>
-
       {alt ? (
         <div
           style={{
@@ -951,7 +1097,7 @@ function MoodPanel({
         Posture is primary-only; tint shows only on the tell beneath it (and/yet by valence).
         Both posture and tell are sexed. Knobs in moodResolveTuning.ts.
       </p>
-    </section>
+    </div>
   );
 }
 
@@ -1018,7 +1164,7 @@ function TasksPanel({
     const participants = partner ? [primary, partner] : [primary];
     const blurbs = describeSocialTaskEffects(planned.plan, participants);
     return {
-      note: `Over ~${planned.totalMinutes} min (drips on Pass Time; finish one-shots at end). ST gains still scale with each writer's mood.`,
+      note: `~${planned.totalMinutes} min · formula feel × character · drips on Pass Time (mood/climate scale at apply).`,
       lines: blurbs.map((b) => ({
         name: b.name,
         text: formatParticipantEffectBlurb(b),
@@ -1028,14 +1174,14 @@ function TasksPanel({
   })();
 
   return (
-    <section style={cardStyle}>
-      <h2 style={{ margin: '0 0 6px', fontSize: '1.1rem', color: '#7dd3fc' }}>
+    <div>
+      <h3 style={{ margin: '0 0 6px', fontSize: '1rem', color: '#7dd3fc' }}>
         Tasks, actions &amp; events
-      </h2>
+      </h3>
       <p style={{ margin: '0 0 12px', fontSize: 12, opacity: 0.65 }}>
-        Assign chores onto a concurrent board; effects drip on Pass Time (5 min steps).
-        Soft LT gates block cold pairs from watch / bathe-together / tend. Chores stay
-        open. Idle defaults come later on this same board.
+        Assign beats onto a concurrent board; formula feel × character drips on Pass
+        Time (5 min steps). Soft LT gates on intimate/vulnerable pairs. Catalog:{' '}
+        {SOCIAL_TASK_TEMPLATES.length} beats. Idle defaults come later on this board.
       </p>
 
       {board.length > 0 ? (
@@ -1068,8 +1214,23 @@ function TasksPanel({
         }}
         className="social-tasks-grid"
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {SOCIAL_TASK_TEMPLATES.map((t) => {
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            maxHeight: 420,
+            overflowY: 'auto',
+            paddingRight: 4,
+          }}
+        >
+          {[...SOCIAL_TASK_TEMPLATES]
+            .sort((a, b) =>
+              a.kind === b.kind
+                ? a.label.localeCompare(b.label)
+                : a.kind.localeCompare(b.kind)
+            )
+            .map((t) => {
             const active = t.id === task.id;
             return (
               <button
@@ -1125,6 +1286,7 @@ function TasksPanel({
                 ? ` · ~${task.timeCostMinutes} min`
                 : ''}
               {task.requiresPartner ? ' · needs partner' : ''}
+              {` · genderCode ${task.feel.genderCode.toFixed(2)}`}
             </span>
           </div>
           <div style={{ marginBottom: 12 }}>
@@ -1155,7 +1317,18 @@ function TasksPanel({
               effectPreview.lines.map((line) => (
                 <div key={line.name} style={{ marginBottom: 8 }}>
                   <strong>{line.name}</strong>
-                  <div style={{ opacity: 0.85, marginTop: 2 }}>{line.text}</div>
+                  <div
+                    style={{
+                      opacity: 0.85,
+                      marginTop: 2,
+                      whiteSpace: 'pre-line',
+                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                      fontSize: 11,
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {line.text}
+                  </div>
                 </div>
               ))
             )}
@@ -1215,7 +1388,7 @@ function TasksPanel({
           log.map((line, i) => <div key={`${i}-${line.slice(0, 18)}`}>{line}</div>)
         )}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -1270,113 +1443,129 @@ function DirectedEdgeEditor({
         ) : null}
       </div>
 
-      <h3 style={{ margin: '0 0 8px', fontSize: 11, opacity: 0.65, letterSpacing: 0.4 }}>
-        LONG-TERM (0–100 · no idle decay)
-      </h3>
-      {LONG_TERM_RELATIONSHIP_AXES.map((axis) => {
-        const locked = axis.id === 'desire' && desireLocked;
-        const axisMax = axis.id === 'desire' ? Math.max(1, desireCap) : 100;
-        const v = edge.longTerm[axis.id];
-        return (
-          <div key={axis.id} style={{ marginBottom: 10, opacity: locked ? 0.45 : 1 }}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: 12,
-                marginBottom: 3,
-              }}
-            >
-              <span>
-                {axis.label}
-                <span style={{ opacity: 0.5 }}> — {axis.blurb}</span>
-              </span>
-              <span style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(v)}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={axisMax}
-              value={v}
-              disabled={locked}
-              onChange={(e) => onSetLongTerm(axis.id, Number(e.target.value))}
-              style={{ width: '100%' }}
-            />
-            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-              <button
-                type="button"
-                style={smallBtn}
-                disabled={locked}
-                onClick={() => onNudgeLongTerm(axis.id, 5)}
-              >
-                +5
-              </button>
-              <button
-                type="button"
-                style={smallBtn}
-                disabled={locked}
-                onClick={() => onNudgeLongTerm(axis.id, -5)}
-              >
-                −5
-              </button>
-            </div>
-          </div>
-        );
-      })}
+      <div
+        className="rel-st-lt-grid"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: 16,
+          alignItems: 'start',
+        }}
+      >
+        <div>
+          <h3 style={{ margin: '0 0 8px', fontSize: 11, opacity: 0.65, letterSpacing: 0.4 }}>
+            SHORT-TERM (decays → 0 · crystallizes →)
+          </h3>
+          {SHORT_TERM_RELATIONSHIP_AXES.map((axis) => {
+            const locked = axis.id === 'desireHeat' && desireLocked;
+            const axisMax = axis.id === 'desireHeat' ? Math.max(1, desireCap) : 100;
+            const v = edge.shortTerm[axis.id];
+            return (
+              <div key={axis.id} style={{ marginBottom: 10, opacity: locked ? 0.45 : 1 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 12,
+                    marginBottom: 3,
+                    gap: 8,
+                  }}
+                >
+                  <span>
+                    {axis.label}
+                    <span style={{ opacity: 0.5 }}> — {axis.blurb}</span>
+                  </span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(v)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={axisMax}
+                  value={v}
+                  disabled={locked}
+                  onChange={(e) => onSetShortTerm(axis.id, Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+                <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                  <button
+                    type="button"
+                    style={smallBtn}
+                    disabled={locked}
+                    onClick={() => onNudgeShortTerm(axis.id, 10)}
+                  >
+                    +10
+                  </button>
+                  <button
+                    type="button"
+                    style={smallBtn}
+                    disabled={locked}
+                    onClick={() => onNudgeShortTerm(axis.id, -10)}
+                  >
+                    −10
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
 
-      <h3 style={{ margin: '14px 0 8px', fontSize: 11, opacity: 0.65, letterSpacing: 0.4 }}>
-        SHORT-TERM (0–100 intensity · decays → 0)
-      </h3>
-      {SHORT_TERM_RELATIONSHIP_AXES.map((axis) => {
-        const locked = axis.id === 'desireHeat' && desireLocked;
-        const axisMax = axis.id === 'desireHeat' ? Math.max(1, desireCap) : 100;
-        const v = edge.shortTerm[axis.id];
-        return (
-          <div key={axis.id} style={{ marginBottom: 10, opacity: locked ? 0.45 : 1 }}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: 12,
-                marginBottom: 3,
-              }}
-            >
-              <span>
-                {axis.label}
-                <span style={{ opacity: 0.5 }}> — {axis.blurb}</span>
-              </span>
-              <span style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(v)}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={axisMax}
-              value={v}
-              disabled={locked}
-              onChange={(e) => onSetShortTerm(axis.id, Number(e.target.value))}
-              style={{ width: '100%' }}
-            />
-            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-              <button
-                type="button"
-                style={smallBtn}
-                disabled={locked}
-                onClick={() => onNudgeShortTerm(axis.id, 10)}
-              >
-                +10
-              </button>
-              <button
-                type="button"
-                style={smallBtn}
-                disabled={locked}
-                onClick={() => onNudgeShortTerm(axis.id, -10)}
-              >
-                −10
-              </button>
-            </div>
-          </div>
-        );
-      })}
+        <div>
+          <h3 style={{ margin: '0 0 8px', fontSize: 11, opacity: 0.65, letterSpacing: 0.4 }}>
+            LONG-TERM (standing · ← from ST fade)
+          </h3>
+          {LONG_TERM_RELATIONSHIP_AXES.map((axis) => {
+            const locked = axis.id === 'desire' && desireLocked;
+            const axisMax = axis.id === 'desire' ? Math.max(1, desireCap) : 100;
+            const v = edge.longTerm[axis.id];
+            return (
+              <div key={axis.id} style={{ marginBottom: 10, opacity: locked ? 0.45 : 1 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 12,
+                    marginBottom: 3,
+                    gap: 8,
+                  }}
+                >
+                  <span>
+                    {axis.label}
+                    <span style={{ opacity: 0.5 }}> — {axis.blurb}</span>
+                  </span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(v)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={axisMax}
+                  value={v}
+                  disabled={locked}
+                  onChange={(e) => onSetLongTerm(axis.id, Number(e.target.value))}
+                  style={{ width: '100%' }}
+                />
+                <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                  <button
+                    type="button"
+                    style={smallBtn}
+                    disabled={locked}
+                    onClick={() => onNudgeLongTerm(axis.id, 5)}
+                  >
+                    +5
+                  </button>
+                  <button
+                    type="button"
+                    style={smallBtn}
+                    disabled={locked}
+                    onClick={() => onNudgeLongTerm(axis.id, -5)}
+                  >
+                    −5
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1419,10 +1608,7 @@ function RelationshipsPanel({
   ) => void;
 }) {
   return (
-    <section style={cardStyle}>
-      <h2 style={{ margin: '0 0 6px', fontSize: '1.1rem', color: '#7dd3fc' }}>
-        Relationships
-      </h2>
+    <div>
       <p style={{ margin: '0 0 12px', fontSize: 12, opacity: 0.65 }}>
         Directed edges (A→B ≠ B→A). Short-term weather decays to 0 on Pass Time (λ=
         {RELATIONSHIP_DRIFT_TUNING.shortTermLambdaPerHour}/h) and crystallizes a shaved fraction into
@@ -1456,7 +1642,7 @@ function RelationshipsPanel({
           />
         </>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -1685,15 +1871,7 @@ function SocialLab() {
     const prevCycleHour =
       coldIll.unit.lewdStats.dynamic.ovulationCycleCurrent ?? 0;
     const result = driftDurablePressures(coldIll.unit, hours);
-    const swung = driftMoodSwings(result.unit, hours);
-    if (swung.deltas.length > 0) {
-      pushTaskLog(
-        `${primary.name} swings · ${swung.deltas
-          .map((d) => `${d.id} ${d.from.toFixed(0)}→${d.to.toFixed(0)}`)
-          .join(' · ')}`
-      );
-    }
-    const physio = advanceFemalePhysiology(swung.unit, hours);
+    const physio = advanceFemalePhysiology(result.unit, hours);
     const lusted = advanceStandingLust(physio.unit, hours);
     const repro = advanceReproduction(lusted.unit, hours, {
       prevCycleHour,
@@ -1743,8 +1921,7 @@ function SocialLab() {
       const partnerPrevHour =
         partnerCold.unit.lewdStats.dynamic.ovulationCycleCurrent ?? 0;
       const partnerDrift = driftDurablePressures(partnerCold.unit, hours);
-      const partnerSwung = driftMoodSwings(partnerDrift.unit, hours);
-      const partnerPhysio = advanceFemalePhysiology(partnerSwung.unit, hours);
+      const partnerPhysio = advanceFemalePhysiology(partnerDrift.unit, hours);
       const partnerLust = advanceStandingLust(partnerPhysio.unit, hours);
       const partnerRepro = advanceReproduction(partnerLust.unit, hours, {
         prevCycleHour: partnerPrevHour,
@@ -1817,14 +1994,25 @@ function SocialLab() {
       unitsById,
       relResult.pressureDeltas
     );
-    const crystalPrimary =
+    let crystalPrimary =
       crystalPress.unitsById[afterTasksPrimary.id] ?? afterTasksPrimary;
-    setPrimary(crystalPrimary);
     if (nextPartner) {
       const crystalPartner =
         crystalPress.unitsById[nextPartner.id] ?? nextPartner;
-      setPartner(crystalPartner);
       nextPartner = crystalPartner;
+    }
+
+    // Emotion weather fade → multi-sink pressure chips (table 1).
+    // Embarrassment frame from unit (public kiss etc.) or neutral.
+    const emoPrimary = driftEmotionsAndApplyPressures(crystalPrimary, hours);
+    crystalPrimary = emoPrimary.unit;
+    setPrimary(crystalPrimary);
+    let emoPartnerResult: ReturnType<typeof driftEmotionsAndApplyPressures> | null =
+      null;
+    if (nextPartner) {
+      emoPartnerResult = driftEmotionsAndApplyPressures(nextPartner, hours);
+      nextPartner = emoPartnerResult.unit;
+      setPartner(nextPartner);
     }
 
     const mins = hours * 60;
@@ -1878,6 +2066,33 @@ function SocialLab() {
             })
             .join(' · ');
 
+    const emotionFadeSummary =
+      emoPrimary.deltas.length === 0
+        ? null
+        : emoPrimary.deltas
+            .slice(0, 8)
+            .map((d) => `${d.id} ${d.from.toFixed(0)}→${d.to.toFixed(0)}`)
+            .join(' · ');
+
+    const emotionPressureSummary =
+      emoPrimary.pressureDeltas.length === 0
+        ? null
+        : emoPrimary.pressureDeltas
+            .slice(0, 8)
+            .map((d) => {
+              const sign = d.delta >= 0 ? '+' : '';
+              return `${d.fromEmotion}→${d.id} ${sign}${d.delta.toFixed(1)}`;
+            })
+            .join(' · ');
+
+    const partnerEmotionNote =
+      emoPartnerResult && emoPartnerResult.deltas.length > 0
+        ? ` || ${nextPartner?.name ?? 'partner'} emotions ${emoPartnerResult.deltas
+            .slice(0, 4)
+            .map((d) => `${d.id} ${d.from.toFixed(0)}→${d.to.toFixed(0)}`)
+            .join(' · ')}`
+        : '';
+
     const len = primary.lewdStats.static.ovulationCycleLength || 28;
     const shift = describeCycleShift({
       before: cycleBefore,
@@ -1910,7 +2125,12 @@ function SocialLab() {
         (pressureCrystalSummary
           ? ` || pressure←ST ${pressureCrystalSummary}`
           : '') +
-        partnerShiftSummary
+        (emotionFadeSummary ? ` || emotions ${emotionFadeSummary}` : '') +
+        (emotionPressureSummary
+          ? ` || pressure←emotion ${emotionPressureSummary}`
+          : '') +
+        partnerShiftSummary +
+        partnerEmotionNote
     );
   };
 
@@ -2034,8 +2254,7 @@ function SocialLab() {
             fontSize: 14,
           }}
         >
-          Personality, mood, shared tasks, and relationship editing. Mechanics are mostly
-          scaffold — drinking and deeper sim hook in later.
+          Collapsible lab windows — expand what you’re testing. Open/closed remembered this session.
         </p>
       </header>
 
@@ -2045,7 +2264,7 @@ function SocialLab() {
           flexWrap: 'wrap',
           gap: 16,
           maxWidth: 1100,
-          margin: '0 auto 18px',
+          margin: '0 auto 14px',
         }}
       >
         <label style={{ fontSize: 12, opacity: 0.7 }}>
@@ -2082,18 +2301,17 @@ function SocialLab() {
         <p style={{ textAlign: 'center', opacity: 0.7 }}>Character not found.</p>
       ) : (
         <div
-          className="social-lab-layout"
           style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 16,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
             maxWidth: 1100,
             margin: '0 auto',
-            alignItems: 'start',
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={cardStyle}>
+          <PassTimeBar onPassHours={onPassHours} />
+
+          <div style={cardStyle}>
               <h2 style={{ margin: '0 0 4px', fontSize: '1.35rem' }}>{primary.name}</h2>
               {(() => {
                 const h = hormonesForUnit(primary);
@@ -2172,79 +2390,165 @@ function SocialLab() {
               <p style={{ margin: '8px 0 0', fontSize: 13, opacity: 0.8, lineHeight: 1.45 }}>
                 {primary.description}
               </p>
-            </div>
-            <PersonalityPanel unit={primary} />
-            <WeatherPanel
-              unit={primary}
-              itemsById={primaryItemsById}
-              sheltered={sheltered}
-              onShelteredChange={setSheltered}
-              onForceSky={onForceSky}
-              onScrubHour={onScrubHour}
-              onWarmCare={onWarmCare}
-            />
-            <GearWetPanel
-              unit={primary}
-              itemsById={primaryItemsById}
-              onUnequip={onUnequipSlot}
-              onEquip={onEquipOwned}
-              onPeel={onPeelSlots}
-              onFireDry={onFireDry}
-            />
-            <DurablePressuresPanel
-              unit={primary}
-              onNudge={onNudgePressure}
-              onPassHours={onPassHours}
-            />
-            <MoodPanel
-              unit={primary}
-              compareBlend={compareBlend}
-              onToggleCompare={() => setCompareBlend((v) => !v)}
-              flipSexPreview={flipSexPreview}
-              onToggleFlipSex={() => setFlipSexPreview((v) => !v)}
-              onNudgeSwing={(id, delta) => {
-                setPrimary((u) => (u ? nudgeMoodSwing(u, id, delta) : u));
-                pushTaskLog(`${primary?.name ?? 'Unit'} swing ${id} ${delta >= 0 ? '+' : ''}${delta}`);
-              }}
-              onPublicExposure={(kind) => {
-                setPrimary((u) => (u ? applyPublicExposureSwing(u, kind) : u));
-                pushTaskLog(
-                  kind === 'lover'
-                    ? `${primary?.name ?? 'Unit'} public kiss (lover) — embarrassment + fluster + pride`
-                    : `${primary?.name ?? 'Unit'} public kiss (hostile) — embarrassment + shame`
-                );
-              }}
-            />
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <TasksPanel
-              primary={primary}
-              partner={partner}
-              selectedTaskId={taskId}
-              onSelectTask={setTaskId}
-              onAssignTask={onAssignTask}
-              board={taskBoard}
-              relationships={relGraph}
-              log={taskLog}
-            />
-            <RelationshipsPanel
-              primary={primary}
-              partner={partner}
-              graph={relGraph}
-              onSetLongTerm={onSetLongTermAxis}
-              onSetShortTerm={onSetShortTermAxis}
-              onNudgeLongTerm={onNudgeLongTermAxis}
-              onNudgeShortTerm={onNudgeShortTermAxis}
-            />
-          </div>
+          {(() => {
+            const weather = gameState.worldWeather;
+            const body = readBodyTemp(primary);
+            const salientEmo = listSalientEmotions(primary);
+            const mood = resolveMood(primary);
+            const press = snapshotDurablePressures(primary);
+            const onNudgeEmotion = (id: UnitEmotionId, delta: number) => {
+              const r = nudgeEmotionsBiased(primary, { [id]: delta });
+              const scaled = r.scaled[id];
+              setPrimary(r.unit);
+              pushTaskLog(
+                `${primary.name} emotion ${id} raw ${delta >= 0 ? '+' : ''}${delta}` +
+                  (scaled != null && Math.abs(scaled - delta) >= 0.05
+                    ? ` → biased ${scaled >= 0 ? '+' : ''}${scaled.toFixed(1)}`
+                    : '')
+              );
+            };
+            const onPublicExposure = (kind: 'lover' | 'hostile') => {
+              setPrimary(applyPublicExposureEmotions(primary, kind));
+              pushTaskLog(
+                kind === 'lover'
+                  ? `${primary.name} public kiss (lover) — emb + love/arousal/joy + pride`
+                  : `${primary.name} public kiss (hostile) — emb + shame`
+              );
+            };
+            return (
+              <>
+                <CollapsibleLabSection
+                  id="climate-cloth"
+                  title="Climate, body & cloth"
+                  defaultOpen={false}
+                  summary={`${formatWeatherSkyLabel(weather.sky)} · ${weather.ambientF.toFixed(0)}°F · core ${body.coreTempF.toFixed(1)}°F`}
+                >
+                  <WeatherPanel
+                    unit={primary}
+                    itemsById={primaryItemsById}
+                    sheltered={sheltered}
+                    onShelteredChange={setSheltered}
+                    onForceSky={onForceSky}
+                    onScrubHour={onScrubHour}
+                    onWarmCare={onWarmCare}
+                  />
+                  <GearWetPanel
+                    unit={primary}
+                    itemsById={primaryItemsById}
+                    onUnequip={onUnequipSlot}
+                    onEquip={onEquipOwned}
+                    onPeel={onPeelSlots}
+                    onFireDry={onFireDry}
+                  />
+                </CollapsibleLabSection>
+
+                <CollapsibleLabSection
+                  id="emotions-pressures"
+                  title="Emotions & durable pressures"
+                  defaultOpen={true}
+                  summary={
+                    salientEmo.length > 0
+                      ? salientEmo.map((s) => `${s.id} ${s.value.toFixed(0)}`).join(' · ')
+                      : `stress ${press.values.stress.toFixed(0)} · belonging ${press.values.belonging.toFixed(0)}`
+                  }
+                >
+                  <div
+                    className="emotions-pressures-grid"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: 20,
+                      alignItems: 'start',
+                    }}
+                  >
+                    <EmotionsPanel
+                      unit={primary}
+                      onNudgeEmotion={onNudgeEmotion}
+                      onPublicExposure={onPublicExposure}
+                    />
+                    <DurablePressuresPanel unit={primary} onNudge={onNudgePressure} />
+                  </div>
+                </CollapsibleLabSection>
+
+                <CollapsibleLabSection
+                  id="mood"
+                  title="Mood"
+                  defaultOpen={false}
+                  summary={`${mood.moodClass}${mood.tintClass ? ` · ${mood.tintClass}` : ''}`}
+                >
+                  <MoodPanel
+                    unit={primary}
+                    compareBlend={compareBlend}
+                    onToggleCompare={() => setCompareBlend((v) => !v)}
+                    flipSexPreview={flipSexPreview}
+                    onToggleFlipSex={() => setFlipSexPreview((v) => !v)}
+                  />
+                </CollapsibleLabSection>
+
+                <CollapsibleLabSection
+                  id="relationships"
+                  title="Relationships"
+                  defaultOpen={false}
+                  summary={
+                    partner
+                      ? `${primary.name} ↔ ${partner.name}`
+                      : 'Select a distinct partner'
+                  }
+                >
+                  <RelationshipsPanel
+                    primary={primary}
+                    partner={partner}
+                    graph={relGraph}
+                    onSetLongTerm={onSetLongTermAxis}
+                    onSetShortTerm={onSetShortTermAxis}
+                    onNudgeLongTerm={onNudgeLongTermAxis}
+                    onNudgeShortTerm={onNudgeShortTermAxis}
+                  />
+                </CollapsibleLabSection>
+
+                <CollapsibleLabSection
+                  id="tasks"
+                  title="Tasks & log"
+                  defaultOpen={true}
+                  summary={
+                    taskBoard.length > 0
+                      ? `${taskBoard.length} active`
+                      : 'Board idle'
+                  }
+                >
+                  <TasksPanel
+                    primary={primary}
+                    partner={partner}
+                    selectedTaskId={taskId}
+                    onSelectTask={setTaskId}
+                    onAssignTask={onAssignTask}
+                    board={taskBoard}
+                    relationships={relGraph}
+                    log={taskLog}
+                  />
+                </CollapsibleLabSection>
+
+                <CollapsibleLabSection
+                  id="personality"
+                  title="Personality"
+                  defaultOpen={false}
+                  summary={primary.socialStats.static.temperament}
+                >
+                  <PersonalityPanel unit={primary} />
+                </CollapsibleLabSection>
+              </>
+            );
+          })()}
         </div>
       )}
 
       <style>{`
         @media (max-width: 900px) {
-          .social-lab-layout { grid-template-columns: 1fr !important; }
           .social-tasks-grid { grid-template-columns: 1fr !important; }
+          .emotions-pressures-grid { grid-template-columns: 1fr !important; }
+          .rel-st-lt-grid { grid-template-columns: 1fr !important; }
         }
       `}</style>
     </div>

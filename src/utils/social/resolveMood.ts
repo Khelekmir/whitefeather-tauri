@@ -19,9 +19,9 @@ import {
 import { derivePainLoad } from './painLoad';
 import { readPersonalizedValue } from './durablePressureState';
 import {
-  listSalientMoodSwings,
-  moodSwingTellLine,
-} from './fleetingMoodSwingState';
+  emotionTellLine,
+  listSalientEmotions,
+} from './emotionState';
 import { MOOD_RESOLVE_TUNING as T } from './moodResolveTuning';
 
 export type AffectBand = 'low' | 'med' | 'high';
@@ -357,7 +357,7 @@ export function resolveMood(unit: DetailedUnit): ResolvedMood {
     levels
   );
   // Fleeting swings bias class scores (tint / primary) without durable meters.
-  applyFleetingSwingPaint(unit, scores, rationale);
+  applyEmotionWeatherPaint(unit, scores, rationale);
   const picked = pickPrimaryAndTint(scores);
   const lexicon = getMoodLexicon(temperament.blend);
   const { line, tell } = composeFlavor(
@@ -367,9 +367,9 @@ export function resolveMood(unit: DetailedUnit): ResolvedMood {
     picked.secondary
   );
   const cycleTell = cycleTellForUnit(unit);
-  const swingTell = moodSwingTellLine(unit, unit.sex);
+  const weatherTell = emotionTellLine(unit, unit.sex);
   let tellWithExtras = tell;
-  if (swingTell) tellWithExtras = `${tellWithExtras} — and ${swingTell}`;
+  if (weatherTell) tellWithExtras = `${tellWithExtras} — and ${weatherTell}`;
   if (cycleTell) tellWithExtras = `${tellWithExtras} — and ${cycleTell}`;
 
   return {
@@ -395,8 +395,8 @@ export function resolveMood(unit: DetailedUnit): ResolvedMood {
   };
 }
 
-/** Soft score bumps from salient fleeting swings. */
-function applyFleetingSwingPaint(
+/** Soft score bumps from salient unit emotion weather. */
+function applyEmotionWeatherPaint(
   unit: DetailedUnit,
   scores: Record<MoodClass, number>,
   rationale: string[]
@@ -407,29 +407,42 @@ function applyFleetingSwingPaint(
     if (amount >= 0.2 && rationale.length < 6) rationale.push(why);
   };
 
-  for (const { id, value } of listSalientMoodSwings(unit)) {
+  for (const { id, value } of listSalientEmotions(unit)) {
     const w = softHigh(value);
     switch (id) {
       case 'embarrassment':
-        add('withdrawn', 0.55 * w, 'swing embarrassment→withdrawn');
-        add('anxious', 0.4 * w, 'swing embarrassment→anxious');
+        add('withdrawn', 0.55 * w, 'emotion embarrassment→withdrawn');
+        add('anxious', 0.4 * w, 'emotion embarrassment→anxious');
         break;
-      case 'fluster':
-        add('affectionate', 0.45 * w, 'swing fluster→affectionate');
-        add('playful', 0.35 * w, 'swing fluster→playful');
-        add('anxious', 0.25 * w, 'swing fluster→anxious');
+      case 'love':
+        add('affectionate', 0.5 * w, 'emotion love→affectionate');
+        add('warm', 0.35 * w, 'emotion love→warm');
+        add('anxious', 0.15 * w, 'emotion love→anxious');
         break;
-      case 'thrill':
-        add('playful', 0.55 * w, 'swing thrill→playful');
-        add('open', 0.35 * w, 'swing thrill→open');
+      case 'arousal':
+        add('affectionate', 0.35 * w, 'emotion arousal→affectionate');
+        add('playful', 0.3 * w, 'emotion arousal→playful');
+        add('anxious', 0.2 * w, 'emotion arousal→anxious');
         break;
-      case 'spooked':
-        add('anxious', 0.6 * w, 'swing spooked→anxious');
-        add('withdrawn', 0.35 * w, 'swing spooked→withdrawn');
+      case 'joy':
+        add('playful', 0.55 * w, 'emotion joy→playful');
+        add('open', 0.35 * w, 'emotion joy→open');
         break;
-      case 'smug':
-        add('driven', 0.4 * w, 'swing smug→driven');
-        add('playful', 0.3 * w, 'swing smug→playful');
+      case 'fear':
+        add('anxious', 0.6 * w, 'emotion fear→anxious');
+        add('withdrawn', 0.35 * w, 'emotion fear→withdrawn');
+        break;
+      case 'surprise':
+        add('anxious', 0.35 * w, 'emotion surprise→anxious');
+        add('open', 0.3 * w, 'emotion surprise→open');
+        break;
+      case 'anger':
+        add('irritable', 0.55 * w, 'emotion anger→irritable');
+        add('driven', 0.35 * w, 'emotion anger→driven');
+        break;
+      case 'sorrow':
+        add('melancholy', 0.55 * w, 'emotion sorrow→melancholy');
+        add('withdrawn', 0.35 * w, 'emotion sorrow→withdrawn');
         break;
       default:
         break;

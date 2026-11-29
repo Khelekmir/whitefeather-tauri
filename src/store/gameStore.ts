@@ -1,8 +1,9 @@
 // src/store/gameStore.ts
+// Save envelope notes: ./SAVE.md and src/Coding_Notes/TAURI_NOTES/saveEnvelope.md
 import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
 import type { GameState } from '../types/game';
-import { createEmptyGameState } from '../types/game';
+import { SAVE_VERSION, createEmptyGameState } from '../types/game';
 import { createDefaultWorldWeather } from '../utils/world/advanceWeather';
 import type { WorldWeather } from '../types/world';
 import { migrateWeatherSky } from '../types/world';
@@ -13,6 +14,24 @@ export const createInitialGameState = (): GameState => ({
   ...createEmptyGameState(),
   units: [...PLACEHOLDER_CHARACTERS],
 });
+
+/** First-class envelope keys — everything else folds into `extensions`. */
+const KNOWN_GAME_STATE_KEYS = new Set([
+  'saveVersion',
+  'savedAt',
+  'chapter',
+  'turn',
+  'phase',
+  'mapId',
+  'units',
+  'gold',
+  'caravan',
+  'inventory', // legacy alias → caravan
+  'storyFlags',
+  'lastAutosave',
+  'worldWeather',
+  'extensions',
+]);
 
 /** Fill missing lightweight fields so older saves still type-check at runtime. */
 function normalizeUnit(raw: Record<string, unknown>): GameState['units'][0] {
@@ -48,8 +67,23 @@ function normalizeUnit(raw: Record<string, unknown>): GameState['units'][0] {
   };
 }
 
+function collectExtensions(raw: Record<string, unknown>): Record<string, unknown> | undefined {
+  const extensions: Record<string, unknown> = {};
+  const nested = raw.extensions;
+  if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+    Object.assign(extensions, nested as Record<string, unknown>);
+  }
+  for (const [key, value] of Object.entries(raw)) {
+    if (KNOWN_GAME_STATE_KEYS.has(key)) continue;
+    extensions[key] = value;
+  }
+  return Object.keys(extensions).length > 0 ? extensions : undefined;
+}
+
 /** Normalize a loaded payload into a full GameState (legacy field names, missing keys). */
-function normalizeGameState(raw: Partial<GameState> & Record<string, unknown>): GameState {
+export function normalizeGameState(
+  raw: Partial<GameState> & Record<string, unknown>
+): GameState {
   const legacyInventory = raw.inventory;
   const caravan = Array.isArray(raw.caravan)
     ? raw.caravan
@@ -61,7 +95,16 @@ function normalizeGameState(raw: Partial<GameState> & Record<string, unknown>): 
     ? raw.units.map((u) => normalizeUnit((u ?? {}) as unknown as Record<string, unknown>))
     : [];
 
+  const savedAt =
+    typeof raw.savedAt === 'string'
+      ? raw.savedAt
+      : typeof raw.lastAutosave === 'string'
+        ? raw.lastAutosave
+        : new Date().toISOString();
+
   return {
+    saveVersion: typeof raw.saveVersion === 'number' ? raw.saveVersion : 0,
+    savedAt,
     chapter: typeof raw.chapter === 'number' ? raw.chapter : 1,
     turn: typeof raw.turn === 'number' ? raw.turn : 1,
     phase: (raw.phase as GameState['phase']) || 'player',
@@ -74,10 +117,9 @@ function normalizeGameState(raw: Partial<GameState> & Record<string, unknown>): 
         ? (raw.storyFlags as Record<string, boolean>)
         : {},
     lastAutosave:
-      typeof raw.lastAutosave === 'string'
-        ? raw.lastAutosave
-        : new Date().toISOString(),
+      typeof raw.lastAutosave === 'string' ? raw.lastAutosave : savedAt,
     worldWeather: normalizeWorldWeather(raw.worldWeather),
+    extensions: collectExtensions(raw),
   };
 }
 
@@ -96,6 +138,22 @@ function normalizeWorldWeather(raw: unknown): WorldWeather {
     ambientF: undefined,
     surfaceWet01: typeof w.surfaceWet01 === 'number' ? w.surfaceWet01 : undefined,
   });
+}
+
+/**
+ * Flatten `extensions` to top-level for the on-disk JSON so Rust Value I/O
+ * and future readers see one object; named envelope fields win on conflict.
+ */
+export function toSavePayload(state: GameState): Record<string, unknown> {
+  const now = new Date().toISOString();
+  const { extensions, ...rest } = state;
+  return {
+    ...(extensions ?? {}),
+    ...rest,
+    saveVersion: SAVE_VERSION,
+    savedAt: now,
+    lastAutosave: now,
+  };
 }
 
 interface GameStore {
@@ -149,14 +207,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   saveGameAutosave: async () => {
     try {
-      const currentState = {
-        ...get().gameState,
-        lastAutosave: new Date().toISOString(),
-      };
-      await invoke('save_game_autosave', { state: currentState });
+      const payload = toSavePayload(get().gameState);
+      await invoke('save_game_autosave', { state: payload });
+      const normalized = normalizeGameState(payload);
       set({
-        gameState: currentState,
-        lastSaveMessage: 'Autosave successful',
+        gameState: normalized,
+        lastSaveMessage: `Autosave successful (v${SAVE_VERSION})`,
       });
       console.log('✅ Autosave successful');
       return true;
@@ -170,15 +226,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   saveGameManual: async (filename: string) => {
     try {
-      const currentState = {
-        ...get().gameState,
-        lastAutosave: new Date().toISOString(),
-      };
+      const payload = toSavePayload(get().gameState);
       await invoke('save_game_manual', {
         filename,
-        state: currentState,
+        state: payload,
       });
-      set({ lastSaveMessage: `Saved as: ${filename}` });
+      const normalized = normalizeGameState(payload);
+      set({
+        gameState: normalized,
+        lastSaveMessage: `Saved as: ${filename} (v${SAVE_VERSION})`,
+      });
       console.log(`✅ Saved as: ${filename}`);
       return true;
     } catch (err) {
@@ -191,22 +248,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   loadGame: async (filename?: string) => {
     try {
-      let loaded: GameState;
+      let loaded: Record<string, unknown>;
 
       if (filename) {
-        loaded = await invoke<GameState>('load_game', { filename });
+        loaded = await invoke<Record<string, unknown>>('load_game', { filename });
         console.log(`✅ Loaded: ${filename}`);
       } else {
-        loaded = await invoke<GameState>('load_game');
+        loaded = await invoke<Record<string, unknown>>('load_game');
         console.log('✅ Loaded autosave');
       }
 
-      const normalized = normalizeGameState(loaded as GameState & Record<string, unknown>);
+      const normalized = normalizeGameState(loaded);
       set({
         gameState: normalized,
         lastSaveMessage: filename
-          ? `Loaded: ${filename} (${normalized.units.length} units)`
-          : `Loaded autosave (${normalized.units.length} units)`,
+          ? `Loaded: ${filename} (v${normalized.saveVersion}, ${normalized.units.length} units)`
+          : `Loaded autosave (v${normalized.saveVersion}, ${normalized.units.length} units)`,
       });
       return true;
     } catch (err) {

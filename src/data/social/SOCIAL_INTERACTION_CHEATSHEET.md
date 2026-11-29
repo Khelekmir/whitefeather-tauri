@@ -3,19 +3,23 @@
 Reference for future **tasks / actions / events** in the social realm.  
 Combat and sex are scoped-in writers into the same ST → LT relationship pipeline; this list covers **social roleplay** catalysts for now.
 
+**ST-first policy (locked):** every social beat is authored for **short-term emotional** impact (unit emotion weather) and **short-term relational** impact (edge ST). Direct writes to durable pressures / relationship LT are **exceptions** — see `SOCIAL_ST_FIRST.md` (principle + live `planSocialTask` audit).
+
 **Conventions**
 
-- ST targets are **unipolar 0–100** intensities on **directed** edges `A→B` (often both ways, not always symmetrically).
+- **Internal ST** = emotion weather (`joy`, `fear`, …); crystallizes into durable pressures on Pass Time.
+- **External ST** = unipolar 0–100 intensities on **directed** edges `A→B` (often both ways, not always symmetrically).
 - “Primary” = almost always written; “Secondary” = situational / crit / failure / personality.
 - Desire heat / LT desire: no M→M (hard). F→F is a pillar — Whitewing / Whitefeather / attractedToGirls open fully; otherwise soft-capped & erodable via closeness.
 - Magnitude left qualitative: **soft / mid / hard** spike.
-- LT standing then moves via crystallization (`relationshipCrystallization.ts`) as ST decays on time passage.
+- LT standing then moves via crystallization (`relationshipCrystallization.ts`) as ST decays on time passage. Cheatsheet phrases like “familiarity +” / “trust path” mean **crystallize outcomes**, not direct LT pushes in the handler.
+- Emotional durables (pride, belonging, shame, mood-stress) prefer emotion weather first; physical load (energy, hazard stress, `painLoad`) may write durables directly as documented exceptions.
 
-Related code: `relationships.ts`, `relationshipCrystallization.ts`, `relationshipState.ts`, `SocialLab.tsx`, `utils/social/resolveSocialTask.ts`.
+Related code: `relationships.ts`, `relationshipCrystallization.ts`, `relationshipState.ts`, `emotionCatalog.ts`, `SocialLab.tsx`, `utils/social/planSocialTask.ts`, `utils/social/resolveSocialTask.ts`.
 
-**First resolve slice (live in SocialLab):** `do_laundry`, `bathe`, `bathe_together`, `share_watch`, `cook_meal`, `tend_wounds`. Magnitudes in `SOCIAL_TASK_TUNING`. Other catalog rows still stub.
+**Live catalog:** 10 core + 34 feel-only expansion beats (`socialLabScaffold.ts` + `socialBeatCatalogExpand.ts`) — formula via `resolveBeatEffects` / `planSocialTask`. Cheatsheet remains the design bible for further rows and outcome branches (failure, betrayal, jealousy) not yet separate templates.
 
-**Paused for Lewd Lab** — resume checklist & follow-ups: `SOCIAL_TASKS_FOLLOWUP.md`.
+**Follow-ups:** `SOCIAL_TASKS_FOLLOWUP.md`, `SOCIAL_BEAT_FORMULA.md`.
 
 ---
 

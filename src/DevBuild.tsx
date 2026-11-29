@@ -124,6 +124,12 @@ function DevBuild() {
       <p>
         Chapter {gameState.chapter} • Turn {gameState.turn} • Phase: {gameState.phase}
         {' '}• Units: {gameState.units.length}
+        {' '}• Save v{gameState.saveVersion}
+        {' '}• Weather: {gameState.worldWeather.sky} D{gameState.worldWeather.dayIndex}
+      </p>
+      <p style={{ opacity: 0.65, fontSize: 13, marginTop: -8 }}>
+        Envelope only (lightweight roster + climate). Detailed combat/social/lewd units are not
+        save-backed yet.
       </p>
 
       {lastSaveMessage && (

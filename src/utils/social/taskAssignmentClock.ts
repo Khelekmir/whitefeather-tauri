@@ -14,6 +14,7 @@ import type {
   ShortTermRelationshipId,
 } from '../../data/social/relationships';
 import type { PersonalizedPressureId } from '../../data/social/durablePressures';
+import type { UnitEmotionId } from '../../data/social/emotionCatalog';
 
 export const TASK_CLOCK_MINUTE_STEP = 5;
 
@@ -38,6 +39,13 @@ export interface TaskEffectDeltaLT {
   delta: number;
 }
 
+/** Raw emotion weather delta — expression bias applied at apply time. */
+export interface TaskEffectDeltaEmotion {
+  unitId: string;
+  id: UnitEmotionId;
+  delta: number;
+}
+
 export type TaskCompletionMutation =
   | { type: 'launderUnderwear'; unitId: string }
   | { type: 'batheClearSkin'; unitId: string; peelTorso?: boolean }
@@ -48,6 +56,7 @@ export interface TaskEffectBundle {
   pressure: TaskEffectDeltaPressure[];
   shortTerm: TaskEffectDeltaST[];
   longTerm: TaskEffectDeltaLT[];
+  emotions: TaskEffectDeltaEmotion[];
 }
 
 export interface TaskEffectPlan {
@@ -77,7 +86,7 @@ export interface TaskAssignment {
 }
 
 export function emptyEffectBundle(): TaskEffectBundle {
-  return { pressure: [], shortTerm: [], longTerm: [] };
+  return { pressure: [], shortTerm: [], longTerm: [], emotions: [] };
 }
 
 export function emptyEffectPlan(): TaskEffectPlan {
@@ -184,6 +193,10 @@ export function sliceBundle(
       delta: sliceDelta(d.delta, totalMinutes, elapsedBefore, stepMinutes),
     })),
     longTerm: bundle.longTerm.map((d) => ({
+      ...d,
+      delta: sliceDelta(d.delta, totalMinutes, elapsedBefore, stepMinutes),
+    })),
+    emotions: bundle.emotions.map((d) => ({
       ...d,
       delta: sliceDelta(d.delta, totalMinutes, elapsedBefore, stepMinutes),
     })),

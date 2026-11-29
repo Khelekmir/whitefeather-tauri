@@ -3,14 +3,21 @@
 mod models;
 mod commands;
 
-use crate::models::game_state::GameState;
 use std::fs;
 use tauri::{AppHandle, Manager};
 
 // ### GAME FUNCTIONS ###
+//
+// Save I/O uses `serde_json::Value` so the Rust layer does not strip unknown
+// top-level keys while the TypeScript envelope is still evolving. First-class
+// shape is documented in `models::game_state::GameState`.
+//
+// Dev notes (TS-friendly walkthrough of this file):
+//   src/Coding_Notes/TAURI_NOTES/saveEnvelope.md
+//   src/Coding_Notes/TAURI_NOTES/saveEnvelope-rust-walkthrough.md
 
 #[tauri::command]
-fn save_game_autosave(app: AppHandle, state: GameState) -> Result<(), String> {
+fn save_game_autosave(app: AppHandle, state: serde_json::Value) -> Result<(), String> {
     let saves_dir = app
         .path()
         .app_data_dir()
@@ -28,7 +35,7 @@ fn save_game_autosave(app: AppHandle, state: GameState) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn load_game(app: AppHandle, filename: Option<String>) -> Result<GameState, String> {
+fn load_game(app: AppHandle, filename: Option<String>) -> Result<serde_json::Value, String> {
     let saves_dir = app
         .path()
         .app_data_dir()
@@ -53,7 +60,7 @@ fn load_game(app: AppHandle, filename: Option<String>) -> Result<GameState, Stri
     }
 
     let json = fs::read_to_string(&file_path).map_err(|e| e.to_string())?;
-    let state: GameState = serde_json::from_str(&json).map_err(|e| {
+    let state: serde_json::Value = serde_json::from_str(&json).map_err(|e| {
         format!(
             "Failed to parse save {}: {}",
             file_path.display(),
@@ -78,12 +85,16 @@ fn delete_game(app: AppHandle, filename: String) -> Result<(), String> {
         return Err(format!("Save file not found: {}", filename));
     }
     fs::remove_file(&file_path).map_err(|e| e.to_string())?;
-    println!("✅ Game deleted: {}", file_path.display());
+    println!("✅ Game deleted: {}", filename);
     Ok(())
 }
 
 #[tauri::command]
-fn save_game_manual(app: AppHandle, filename: String, state: GameState) -> Result<(), String> {
+fn save_game_manual(
+    app: AppHandle,
+    filename: String,
+    state: serde_json::Value,
+) -> Result<(), String> {
     let saves_dir = app
         .path()
         .app_data_dir()

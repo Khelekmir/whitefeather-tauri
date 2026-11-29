@@ -2,6 +2,8 @@
 
 Feed mood / social receptivity. Combat and intimacy **write** these; `resolveMood` **reads** them.
 
+**ST-first writer path (locked):** social beats write **emotion weather** (scaled by expression bias from these meters — `EMOTION_EXPRESSION_BIAS.md`) plus relationship ST; emotions crystallize back into meters (multi-sink — `EMOTION_CRYSTALLIZE.md`). Direct pressure writes are **exceptions** (energy cost, acute hazard, derived `painLoad`) — see `../data/social/SOCIAL_ST_FIRST.md`. Pass Time fade is live; social-task emotion writers not migrated yet.
+
 ## Personalized (baseline + growth/decay)
 
 | Id | Meaning |

@@ -1,36 +1,40 @@
-**Yes!** Here's exactly where your save files are located:
+# Where save files live (Windows)
 
-### Save File Location (Windows)
+Tauri writes JSON under the app data directory:
 
+```text
+C:\Users\<you>\AppData\Roaming\whitefeather\saves\
 ```
-C:\Users\isles\AppData\Roaming\whitefeather\saves\
-```
 
-### Quick ways to open it:
+### Open it quickly
 
-1. **Easiest**: Press `Win + R`, paste this and hit Enter:
-   ```
+1. `Win + R` → paste → Enter:
+
+   ```text
    %appdata%\whitefeather\saves
    ```
 
-2. Or just navigate manually:
-   - Open File Explorer → paste this in the address bar:
-     ```
-     %appdata%\whitefeather\saves
-     ```
+2. Or File Explorer address bar: same path.
 
-You should see files like:
-- `autosave.json`
-- `chapter_1_2026-05-10T...json`
-- Any custom named saves you created
+### What you should see
 
----
+- `autosave.json` — last autosave from DevBuild / app load path  
+- `chapter_<n>_<timestamp>.json` — manual chapter saves from DevBuild  
+- Any other `*.json` names you saved
 
-**During development**, feel free to delete files here whenever you want to "start fresh".  
-I usually just delete the whole `saves` folder when testing.
+### While developing
 
----
+Deleting files here (or the whole `saves` folder) is a fine way to “start fresh.” The next autosave recreates the folder.
 
-Would you like me to also add a **"Delete All Saves"** button to the UI for convenience while developing? Or shall we move on to improving the UI (Tailwind + better layout) or start working on the map / unit movement system?
+Open a save in a text editor and look for:
 
-Just let me know what you'd like to tackle next.
+- `saveVersion` (current writes use `1`; very old files may omit it)  
+- `savedAt`  
+- `worldWeather`  
+- `units` (lightweight roster only)
+
+### Related notes
+
+- [saveEnvelope.md](./saveEnvelope.md) — what the envelope means  
+- [saveEnvelope-rust-walkthrough.md](./saveEnvelope-rust-walkthrough.md) — how Rust writes these files  
+- [README.md](./README.md) — index of Tauri notes  

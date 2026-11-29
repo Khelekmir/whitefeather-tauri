@@ -1,16 +1,18 @@
 /**
  * Build progressive TaskEffectPlan for social catalog tasks.
- * Continuous deltas drip on Pass Time; completion fires when assignment ends.
+ *
+ * Affect (emotions + relationship ST + energy/hazard exceptions) comes from
+ * `resolveBeatEffects` (formulaic feel × character). This module attaches
+ * logistics: completion flags + mutations. Direct LT / emotional-pressure
+ * hand deltas are retired (ST-first — see SOCIAL_ST_FIRST.md).
  */
 
+import type { UnitEmotionId } from '../../data/social/emotionCatalog';
 import { getSocialTaskTemplate } from '../../data/social/socialLabScaffold';
 import type { Unit as DetailedUnit } from '../../types/characters';
-import {
-  sexualDesireAllowed,
-  type RelationshipGraph,
-} from './relationshipState';
-import { SOCIAL_TASK_TUNING as T } from './resolveSocialTask';
+import type { RelationshipGraph } from './relationshipState';
 import { evaluateSocialBondGate } from './socialBondGate';
+import { resolveBeatEffects } from './resolveBeatEffects';
 import {
   emptyEffectPlan,
   snapTaskMinutes,
@@ -26,6 +28,10 @@ export interface PlanSocialTaskInput {
   relationships?: RelationshipGraph;
   /** Lab preview: build effect plan even when bond gate would block assign. */
   skipBondGate?: boolean;
+  /** Optional competence quality overrides (0–1) forwarded to formula. */
+  qualityByUnitId?: Record<string, number>;
+  /** Waive outclassed self-hit when partners react with pride. */
+  prideInPartner?: boolean;
 }
 
 export interface PlanSocialTaskResult {
@@ -37,74 +43,81 @@ export interface PlanSocialTaskResult {
   plan: TaskEffectPlan;
 }
 
-function plan(): TaskEffectPlan {
-  return emptyEffectPlan();
-}
-
-function pushPressure(
-  p: TaskEffectPlan['continuous'] | TaskEffectPlan['completion'],
-  unitId: string,
-  id: TaskEffectPlan['continuous']['pressure'][0]['id'],
-  delta: number
+function attachLogistics(
+  taskId: string,
+  primary: DetailedUnit,
+  partner: DetailedUnit | null,
+  plan: TaskEffectPlan
 ): void {
-  if (delta === 0) return;
-  p.pressure.push({ unitId, id, delta });
-}
-
-function pushST(
-  p: TaskEffectPlan['continuous'] | TaskEffectPlan['completion'],
-  fromId: string,
-  toId: string,
-  id: TaskEffectPlan['continuous']['shortTerm'][0]['id'],
-  delta: number
-): void {
-  if (delta === 0) return;
-  p.shortTerm.push({ fromId, toId, id, delta });
-}
-
-function pushLT(
-  p: TaskEffectPlan['continuous'] | TaskEffectPlan['completion'],
-  fromId: string,
-  toId: string,
-  id: TaskEffectPlan['continuous']['longTerm'][0]['id'],
-  delta: number
-): void {
-  if (delta === 0) return;
-  p.longTerm.push({ fromId, toId, id, delta });
-}
-
-function mutualWarmth(
-  dest: TaskEffectPlan['continuous'] | TaskEffectPlan['completion'],
-  a: string,
-  b: string,
-  warmth: number
-): void {
-  pushST(dest, a, b, 'warmth', warmth);
-  pushST(dest, b, a, 'warmth', warmth);
-}
-
-function mutualFamiliarity(
-  dest: TaskEffectPlan['continuous'] | TaskEffectPlan['completion'],
-  a: string,
-  b: string,
-  fam: number
-): void {
-  pushLT(dest, a, b, 'familiarity', fam);
-  pushLT(dest, b, a, 'familiarity', fam);
-}
-
-function mutualTrust(
-  dest: TaskEffectPlan['continuous'] | TaskEffectPlan['completion'],
-  a: string,
-  b: string,
-  trust: number
-): void {
-  pushLT(dest, a, b, 'trust', trust);
-  pushLT(dest, b, a, 'trust', trust);
+  switch (taskId) {
+    case 'gather_firewood':
+      plan.completion.flags.push('gathered_firewood');
+      break;
+    case 'set_up_camp':
+      plan.completion.flags.push('camp_set_up');
+      break;
+    case 'strike_camp':
+      plan.completion.flags.push('camp_struck');
+      break;
+    case 'scout_path':
+      plan.completion.flags.push('scouted_path', 'map_intel');
+      break;
+    case 'share_watch':
+      plan.completion.flags.push('shared_watch');
+      break;
+    case 'cook_meal':
+      plan.completion.flags.push('cooked_meal');
+      break;
+    case 'do_laundry':
+      plan.completion.flags.push('laundered');
+      plan.completion.mutations.push({
+        type: 'launderUnderwear',
+        unitId: primary.id,
+      });
+      break;
+    case 'bathe':
+      plan.completion.flags.push('bathed');
+      plan.completion.mutations.push({
+        type: 'batheClearSkin',
+        unitId: primary.id,
+        peelTorso: true,
+      });
+      break;
+    case 'bathe_together': {
+      plan.completion.flags.push('bathed', 'bathed_together');
+      const muts: TaskCompletionMutation[] = [
+        { type: 'batheClearSkin', unitId: primary.id, peelTorso: true },
+      ];
+      if (partner) {
+        muts.push({
+          type: 'batheClearSkin',
+          unitId: partner.id,
+          peelTorso: true,
+        });
+      }
+      plan.completion.mutations.push(...muts);
+      break;
+    }
+    case 'tend_wounds':
+      if (partner) {
+        plan.completion.flags.push('tended_wounds');
+        plan.completion.mutations.push({
+          type: 'tendWounds',
+          healerId: primary.id,
+          patientId: partner.id,
+        });
+      }
+      break;
+    default:
+      // Feel-only expansion rows — id flag, no special mutations.
+      plan.completion.flags.push(taskId);
+      break;
+  }
 }
 
 /**
  * Classify catalog effects into continuous vs completion budgets.
+ * Affect from formula; flags/mutations from logistics switch.
  */
 export function planSocialTask(input: PlanSocialTaskInput): PlanSocialTaskResult {
   const template = getSocialTaskTemplate(input.taskId);
@@ -115,7 +128,7 @@ export function planSocialTask(input: PlanSocialTaskInput): PlanSocialTaskResult
       label: input.taskId,
       totalMinutes: snapTaskMinutes(30),
       participantIds: [input.primary.id],
-      plan: plan(),
+      plan: emptyEffectPlan(),
     };
   }
 
@@ -129,7 +142,7 @@ export function planSocialTask(input: PlanSocialTaskInput): PlanSocialTaskResult
       label: template.label,
       totalMinutes: snapTaskMinutes(template.timeCostMinutes ?? 30),
       participantIds: [primary.id],
-      plan: plan(),
+      plan: emptyEffectPlan(),
     };
   }
 
@@ -148,199 +161,55 @@ export function planSocialTask(input: PlanSocialTaskInput): PlanSocialTaskResult
         label: template.label,
         totalMinutes: snapTaskMinutes(template.timeCostMinutes ?? 30),
         participantIds: partner ? [primary.id, partner.id] : [primary.id],
-        plan: plan(),
+        plan: emptyEffectPlan(),
       };
     }
   }
 
-  const participantIds = partner
-    ? [primary.id, partner.id]
-    : [primary.id];
-  const totalMinutes = snapTaskMinutes(template.timeCostMinutes ?? 30);
-  const p = plan();
+  const formula = resolveBeatEffects({
+    taskId: template.id,
+    primary,
+    partner,
+    relationships: input.relationships,
+    qualityByUnitId: input.qualityByUnitId,
+    prideInPartner: input.prideInPartner,
+  });
 
-  switch (template.id) {
-    case 'gather_firewood': {
-      const G = T.gatherFirewood;
-      pushPressure(p.continuous, primary.id, 'energy', -G.energyCost);
-      if (!partner) {
-        pushPressure(p.continuous, primary.id, 'pride', G.soloPride);
-        pushPressure(p.continuous, primary.id, 'stress', -G.soloStressRelief);
-      } else {
-        pushPressure(p.continuous, partner.id, 'energy', -G.energyCost);
-        pushPressure(p.continuous, primary.id, 'belonging', G.partnerBelonging);
-        pushPressure(p.continuous, partner.id, 'belonging', G.partnerBelonging);
-        mutualWarmth(p.continuous, primary.id, partner.id, G.warmth);
-        mutualFamiliarity(p.completion, primary.id, partner.id, G.familiarity);
-      }
-      p.completion.flags.push('gathered_firewood');
-      break;
-    }
-    case 'set_up_camp': {
-      const G = T.setUpCamp;
-      const mate = partner!;
-      pushPressure(p.continuous, primary.id, 'energy', -G.energyCost);
-      pushPressure(p.continuous, mate.id, 'energy', -G.energyCost);
-      pushPressure(p.continuous, primary.id, 'stress', -G.stressRelief);
-      pushPressure(p.continuous, mate.id, 'stress', -G.stressRelief);
-      pushPressure(p.continuous, primary.id, 'belonging', G.belonging);
-      pushPressure(p.continuous, mate.id, 'belonging', G.belonging);
-      mutualWarmth(p.continuous, primary.id, mate.id, G.warmth);
-      mutualFamiliarity(p.completion, primary.id, mate.id, G.familiarity);
-      p.completion.flags.push('camp_set_up');
-      break;
-    }
-    case 'strike_camp': {
-      const G = T.strikeCamp;
-      const mate = partner!;
-      pushPressure(p.continuous, primary.id, 'energy', -G.energyCost);
-      pushPressure(p.continuous, mate.id, 'energy', -G.energyCost);
-      pushPressure(p.continuous, primary.id, 'stress', G.stressLoad);
-      pushPressure(p.continuous, mate.id, 'stress', G.stressLoad);
-      mutualWarmth(p.continuous, primary.id, mate.id, G.warmth);
-      mutualFamiliarity(p.completion, primary.id, mate.id, G.familiarity);
-      p.completion.flags.push('camp_struck');
-      break;
-    }
-    case 'scout_path': {
-      const G = T.scoutPath;
-      pushPressure(p.continuous, primary.id, 'energy', -G.energyCost);
-      pushPressure(p.continuous, primary.id, 'stress', G.stressLoad);
-      if (!partner) {
-        pushPressure(p.completion, primary.id, 'pride', G.soloPride);
-      } else {
-        pushPressure(p.continuous, partner.id, 'energy', -G.energyCost);
-        pushPressure(p.continuous, partner.id, 'stress', G.stressLoad);
-        mutualWarmth(p.continuous, primary.id, partner.id, G.warmth);
-        mutualFamiliarity(p.completion, primary.id, partner.id, G.familiarity);
-        mutualTrust(p.completion, primary.id, partner.id, G.trust);
-        pushST(p.completion, partner.id, primary.id, 'admiration', G.admiration);
-        pushST(
-          p.completion,
-          partner.id,
-          primary.id,
-          'gratitude',
-          G.gratitudeToScout
-        );
-      }
-      p.completion.flags.push('scouted_path', 'map_intel');
-      break;
-    }
-    case 'share_watch': {
-      const G = T.shareWatch;
-      const mate = partner!;
-      pushPressure(p.continuous, primary.id, 'energy', -G.energyCost);
-      pushPressure(p.continuous, mate.id, 'energy', -G.energyCost);
-      mutualWarmth(p.continuous, primary.id, mate.id, G.warmth);
-      if (sexualDesireAllowed(primary, mate)) {
-        pushST(p.continuous, primary.id, mate.id, 'desireHeat', G.desireHeat);
-      }
-      if (sexualDesireAllowed(mate, primary)) {
-        pushST(p.continuous, mate.id, primary.id, 'desireHeat', G.desireHeat);
-      }
-      mutualFamiliarity(p.completion, primary.id, mate.id, G.familiarity);
-      p.completion.flags.push('shared_watch');
-      break;
-    }
-    case 'cook_meal': {
-      const G = T.cookMeal;
-      pushPressure(p.continuous, primary.id, 'energy', -G.cookEnergyCost);
-      if (!partner) {
-        pushPressure(p.continuous, primary.id, 'stress', -G.soloStressRelief);
-        pushPressure(p.continuous, primary.id, 'pride', G.soloPride);
-        pushPressure(p.continuous, primary.id, 'belonging', G.soloBelonging);
-      } else {
-        pushPressure(p.continuous, primary.id, 'pride', G.soloPride);
-        pushPressure(p.continuous, partner.id, 'stress', -G.soloStressRelief);
-        pushST(p.completion, partner.id, primary.id, 'gratitude', G.gratitudeToCook);
-        mutualWarmth(p.completion, primary.id, partner.id, G.warmthShared);
-      }
-      p.completion.flags.push('cooked_meal');
-      break;
-    }
-    case 'do_laundry': {
-      const G = T.laundry;
-      // Light continuous: optional tiny energy; relational payoffs on completion.
-      pushPressure(p.continuous, primary.id, 'energy', -4);
-      if (partner) {
-        pushST(p.completion, primary.id, partner.id, 'gratitude', G.gratitudeToWasher);
-        pushST(p.completion, partner.id, primary.id, 'warmth', G.warmthToWashee);
-      }
-      p.completion.flags.push('laundered');
-      p.completion.mutations.push({
-        type: 'launderUnderwear',
-        unitId: primary.id,
+  if (!formula.ok) {
+    return {
+      ok: false,
+      reason: formula.reason,
+      label: formula.label,
+      totalMinutes: formula.totalMinutes,
+      participantIds: formula.participantIds,
+      plan: emptyEffectPlan(),
+    };
+  }
+
+  const plan = formula.plan;
+
+  // Emotion weather drips over the busy window (bias at apply).
+  for (const row of formula.emotions) {
+    for (const [id, delta] of Object.entries(row.raw) as [
+      UnitEmotionId,
+      number | undefined,
+    ][]) {
+      if (delta == null || !delta) continue;
+      plan.continuous.emotions.push({
+        unitId: row.unitId,
+        id,
+        delta,
       });
-      break;
-    }
-    case 'bathe': {
-      const G = T.bathe;
-      pushPressure(p.continuous, primary.id, 'shame', -G.shameRelief);
-      p.completion.flags.push('bathed');
-      p.completion.mutations.push({
-        type: 'batheClearSkin',
-        unitId: primary.id,
-        peelTorso: true,
-      });
-      break;
-    }
-    case 'bathe_together': {
-      const G = T.batheTogether;
-      const mate = partner!;
-      pushPressure(p.continuous, primary.id, 'shame', -T.bathe.shameRelief);
-      pushPressure(p.continuous, mate.id, 'shame', -T.bathe.shameRelief);
-      mutualWarmth(p.completion, primary.id, mate.id, G.warmth);
-      if (sexualDesireAllowed(primary, mate)) {
-        pushST(p.completion, primary.id, mate.id, 'desireHeat', G.desireHeat);
-      }
-      if (sexualDesireAllowed(mate, primary)) {
-        pushST(p.completion, mate.id, primary.id, 'desireHeat', G.desireHeat);
-      }
-      p.completion.flags.push('bathed', 'bathed_together');
-      const muts: TaskCompletionMutation[] = [
-        { type: 'batheClearSkin', unitId: primary.id, peelTorso: true },
-        { type: 'batheClearSkin', unitId: mate.id, peelTorso: true },
-      ];
-      p.completion.mutations.push(...muts);
-      break;
-    }
-    case 'tend_wounds': {
-      const G = T.tendWounds;
-      const mate = partner!;
-      pushPressure(p.continuous, mate.id, 'stress', -G.patientStressRelief);
-      pushST(p.continuous, primary.id, mate.id, 'warmth', G.warmthHealerToPatient);
-      pushST(p.completion, mate.id, primary.id, 'gratitude', G.gratitudePatientToHealer);
-      pushST(
-        p.completion,
-        mate.id,
-        primary.id,
-        'admiration',
-        G.admirationPatientToHealer
-      );
-      p.completion.flags.push('tended_wounds');
-      p.completion.mutations.push({
-        type: 'tendWounds',
-        healerId: primary.id,
-        patientId: mate.id,
-      });
-      break;
-    }
-    default: {
-      // Unknown / residual stub — tiny continuous warmth if paired.
-      if (partner) {
-        mutualWarmth(p.continuous, primary.id, partner.id, T.stub.warmth);
-        mutualFamiliarity(p.completion, primary.id, partner.id, T.stub.familiarity);
-      }
-      p.completion.flags.push('stub');
-      break;
     }
   }
 
+  attachLogistics(template.id, primary, partner, plan);
+
   return {
     ok: true,
-    label: template.label,
-    totalMinutes,
-    participantIds,
-    plan: p,
+    label: formula.label,
+    totalMinutes: formula.totalMinutes,
+    participantIds: formula.participantIds,
+    plan,
   };
 }

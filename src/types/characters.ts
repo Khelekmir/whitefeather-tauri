@@ -393,12 +393,18 @@ export interface SocialDynamic {
     Record<import('../data/social/durablePressures').PersonalizedPressureId, number>
   >;
   /**
-   * Fleeting mood swings (embarrassment, fluster, …) — unit-local, fast decay.
-   * Distinct from durable shame/pride and from dyadic ST weather.
+   * Unit-local emotion weather (joy, fear, embarrassment, …) — 0–100.
+   * Writes may use expression bias; fade crystallizes into durable pressures.
+   * Absorbed former fleeting moodSwings. See emotionState / EMOTION_CRYSTALLIZE.
    */
-  moodSwings?: Partial<
-    Record<import('../data/social/fleetingMoodSwings').FleetingMoodSwingId, number>
+  emotions?: Partial<
+    Record<import('../data/social/emotionCatalog').UnitEmotionId, number>
   >;
+  /**
+   * Frame for Embarrassment’s thin direct crystallize on next fade(s).
+   * Set by beats (e.g. public exposure); cleared when embarrassment snaps off.
+   */
+  embarrassmentCrystalContext?: import('../data/social/emotionPressureCrystallization').EmbarrassmentCrystalContext;
   /** Blood alcohol percent (0.08 = 0.08%). Rises as gut ethanol absorbs. */
   BAC: number;
   peakBAC: number;

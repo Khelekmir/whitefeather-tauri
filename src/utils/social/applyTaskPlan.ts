@@ -26,6 +26,7 @@ import {
   VULNERARY_TEMPLATE_ID,
 } from '../combat/woundCare';
 import { batheClearSkinSoil, launderUnderwear } from '../lewd/fluidSoil';
+import { nudgeEmotionsBiased } from './emotionState';
 import { scaleShortTermDeltaForMood } from './moodStReceptivity';
 import {
   ensureBidirectional,
@@ -41,6 +42,7 @@ import type {
   TaskEffectPlan,
 } from './taskAssignmentClock';
 import { progressAssignments } from './taskAssignmentClock';
+import type { UnitEmotionId } from '../../data/social/emotionCatalog';
 
 function ownedItemsSlice(unitId: string): Record<string, Item> {
   const out: Record<string, Item> = {};
@@ -171,6 +173,21 @@ function applyBundle(
     relationships = nudgeLongTerm(relationships, from, to, d.id, delta);
   }
 
+  // Batch raw emotion deltas per unit, then expression-bias at apply time.
+  const emotionByUnit = new Map<string, Partial<Record<UnitEmotionId, number>>>();
+  for (const d of bundle.emotions ?? []) {
+    const delta = roundDelta(d.delta);
+    if (Math.abs(delta) < 1e-6) continue;
+    const map = emotionByUnit.get(d.unitId) ?? {};
+    map[d.id] = (map[d.id] ?? 0) + delta;
+    emotionByUnit.set(d.unitId, map);
+  }
+  for (const [unitId, raw] of emotionByUnit) {
+    const u = unitsById[unitId];
+    if (!u) continue;
+    unitsById[unitId] = nudgeEmotionsBiased(u, raw).unit;
+  }
+
   return { state: { unitsById, relationships }, log, flags };
 }
 
@@ -293,6 +310,7 @@ function applyCompletion(
     pressure: completion.pressure,
     shortTerm: completion.shortTerm,
     longTerm: completion.longTerm,
+    emotions: completion.emotions ?? [],
   });
   cur = deltas.state;
   log.push(...deltas.log);

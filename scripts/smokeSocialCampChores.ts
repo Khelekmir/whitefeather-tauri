@@ -62,9 +62,10 @@ assert(
   pairWood.effects.shortTerm.some((e) => e.id === 'warmth'),
   'pair wood warmth'
 );
+// Familiarity is ST→LT crystallize on Pass Time — formula does not push LT direct.
 assert(
-  pairWood.effects.longTerm.some((e) => e.id === 'familiarity'),
-  'pair wood familiarity'
+  !pairWood.effects.longTerm.some((e) => e.id === 'familiarity'),
+  'pair wood has no direct LT familiarity (ST-first)'
 );
 assert(pairWood.partner != null, 'pair wood returns partner');
 assert(
@@ -76,7 +77,6 @@ primary = pairWood.primary;
 partner = pairWood.partner!;
 graph = pairWood.relationships;
 const energyBeforeCamp = energy(primary);
-const stressBeforeCamp = stress(primary);
 
 const setCamp = resolveSocialTask({
   taskId: 'set_up_camp',
@@ -87,7 +87,7 @@ const setCamp = resolveSocialTask({
 assert(setCamp.effects.flags.includes('camp_set_up'), 'set camp flag');
 assert(!setCamp.effects.flags.includes('stub'), 'set camp not stub');
 assert(energy(setCamp.primary) < energyBeforeCamp, 'set camp spends energy');
-assert(stress(setCamp.primary) < stressBeforeCamp, 'set camp eases stress');
+// Stress ease is emotion→pressure crystallize, not a direct pressure write.
 assert(
   setCamp.effects.shortTerm.some((e) => e.id === 'warmth'),
   'set camp warmth'
@@ -119,8 +119,12 @@ const strike = resolveSocialTask({
 assert(strike.effects.flags.includes('camp_struck'), 'strike flag');
 assert(stress(strike.primary) > stressBeforeStrike, 'strike adds pack-out stress');
 assert(
-  strike.effects.longTerm.some((e) => e.id === 'familiarity'),
-  'strike familiarity'
+  strike.effects.shortTerm.some((e) => e.id === 'warmth'),
+  'strike warmth ST'
+);
+assert(
+  !strike.effects.longTerm.some((e) => e.id === 'familiarity'),
+  'strike has no direct LT familiarity'
 );
 
 primary = strike.primary;
@@ -150,8 +154,8 @@ const pairScout = resolveSocialTask({
 });
 assert(pairScout.effects.flags.includes('map_intel'), 'pair scout map intel');
 assert(
-  pairScout.effects.longTerm.some((e) => e.id === 'trust'),
-  'pair scout trust'
+  !pairScout.effects.longTerm.some((e) => e.id === 'trust'),
+  'pair scout has no direct LT trust (ST-first)'
 );
 assert(
   pairScout.effects.shortTerm.some(
