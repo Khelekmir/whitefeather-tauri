@@ -415,7 +415,7 @@ const SOCIAL_TASK_TEMPLATES_CORE: SocialTaskTemplate[] = [
     stubEffects: [
       'clear skin soil (both)',
       '+warmth',
-      'desireHeat if attracted',
+      'desireHeat if softCap room (native or erodable F→F)',
     ],
   },
 ];

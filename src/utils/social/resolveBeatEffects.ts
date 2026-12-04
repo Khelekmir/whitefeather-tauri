@@ -33,7 +33,12 @@ import {
 } from './beatTemperamentTax';
 import { applyExpressionBiasToDeltas } from '../../data/social/emotionExpressionBias';
 import { levelsFromUnit } from './resolveMood';
-import { sexualDesireAllowed, type RelationshipGraph } from './relationshipState';
+import { physicalAttractionHeatMult } from '../lewd/physicalAttraction';
+import {
+  canAccrueSexualDesire,
+  getEdge,
+  type RelationshipGraph,
+} from './relationshipState';
 import {
   emptyEffectPlan,
   snapTaskMinutes,
@@ -405,7 +410,7 @@ export function resolveBeatEffects(
    * - Giver→receiver warmth from careGiven; receiver→giver gratitude+admiration
    * - Observer→performer admiration from performer's masterySuccess + crossSuccess
    * - Observer→performer irritation from performer's masteryFail
-   * - Mutual desireHeat from intimacy when allowed
+   * - Mutual desireHeat from intimacy when softCap room (canAccrueSexualDesire)
    */
   if (partner && feltO) {
     const emitWarmthMutual = (felt: FeltVector, from: DetailedUnit, to: DetailedUnit) => {
@@ -469,9 +474,17 @@ export function resolveBeatEffects(
     emitObserverOf(partner, primary, feltO);
 
     const emitDesire = (from: DetailedUnit, to: DetailedUnit, felt: FeltVector) => {
-      if (!sexualDesireAllowed(from, to)) return;
+      // SoftCap room (native or erodable F→F) — not the hard native-flag gate.
+      const edge = input.relationships
+        ? getEdge(input.relationships, from.id, to.id)
+        : null;
+      if (!canAccrueSexualDesire(from, to, edge)) return;
+      const beauty = physicalAttractionHeatMult(from, to);
       const d =
-        (FELT_TO_ST.intimacy.desireHeat ?? 0) * felt.intimacy * dScale;
+        (FELT_TO_ST.intimacy.desireHeat ?? 0) *
+        felt.intimacy *
+        dScale *
+        beauty;
       const w = (FELT_TO_ST.intimacy.warmth ?? 0) * felt.intimacy * dScale;
       pushST(plan, from.id, to.id, 'desireHeat', d, true);
       pushST(plan, from.id, to.id, 'warmth', w, true);

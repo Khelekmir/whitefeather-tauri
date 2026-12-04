@@ -831,6 +831,27 @@ export const COMBAT_TUNING = {
       } as Record<string, number>,
     },
     /**
+     * Player bow-release QTE (same collapsing square as melee).
+     * Multiplies hit/crit band width. Band 1 → ×1. At band 5 an unskilled
+     * release falls toward `bandScaleAtMaxRange`; bow rank erases up to
+     * `skillRelief` of that squeeze (same log curve as accuracy, pivot
+     * `accuracySkillPivot`).
+     */
+    qte: {
+      /** Hit/crit band multiplier at band 5 with no skill relief. */
+      bandScaleAtMaxRange: 0.14,
+      /** Fraction of the distance squeeze erased at full weapon-skill factor. */
+      skillRelief: 0.45,
+      /**
+       * Shapes band 1→5. Below 1 pulls mid bands (a shortbow's farthest shot)
+       * toward the long-range squeeze instead of leaving them near full width.
+       */
+      distanceExponent: 0.55,
+      /** Floors after the distance scale so a far shot stays barely playable. */
+      hitBandMin: 0.026,
+      critBandMin: 0.011,
+    },
+    /**
      * Chest center-mass splash: fringe share of hit-ratio mass that can
      * clip extremities (grows with band, shrinks with skill).
      */

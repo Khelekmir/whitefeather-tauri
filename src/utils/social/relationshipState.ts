@@ -24,6 +24,7 @@ import {
 export type RelationshipGraph = Record<string, DirectedRelationship>;
 
 export {
+  canAccrueSexualDesire,
   hasNativeAttractionToward,
   intimateEncounterAllowed,
   orientationResistance01,
@@ -36,8 +37,9 @@ export {
  * Native / cultural sexual Desire eligibility (standing orientation).
  * - Never M→M (design hard rule).
  * - Whitewing / Whitefeather count as attraction toward women.
- * F→F without those flags is still playable via soft resistance
- * (`sexualDesireSoftCap`) — Desire is capped, not hard-zero forever.
+ * SoftCap-aware *accrual* (desireHeat writers, crystallization room) uses
+ * {@link canAccrueSexualDesire} instead — F→F without flags can drip up to
+ * `sexualDesireSoftCap` (~38) before whitefeather / flag flip.
  */
 export function sexualDesireAllowed(
   from: Pick<DetailedUnit, 'sex' | 'lewdStats'>,

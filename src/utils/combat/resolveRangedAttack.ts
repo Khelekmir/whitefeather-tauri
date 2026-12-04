@@ -19,6 +19,7 @@ import {
   type BasicAttackResult,
   type FighterState,
 } from './resolveBasicAttack';
+import { COMBAT_TUNING } from './combatTuning';
 import { BLEED_SPLIT_THRUST } from './bleedSplit';
 import {
   describeLodgedArrow,
@@ -33,6 +34,14 @@ export interface ResolveRangedAttackOptions {
   aim?: AttackTargetKey;
   rng?: () => number;
   critMultiplier?: number;
+  /**
+   * Player release QTE. When set, this replaces the accuracy roll:
+   * a miss still spends the arrow and draw stamina; hit/crit connects.
+   * Crit uses `critMultiplier`, or the melee crit multiplier when omitted.
+   */
+  releaseGrade?: 'miss' | 'hit' | 'crit';
+  /** Echo for the log — distance squeeze already baked into the QTE window. */
+  distanceWindowScale?: number;
 }
 
 export type RangedAttackResult =
@@ -139,46 +148,74 @@ export function resolveRangedAttack(
   });
 
   const rng = opts.rng ?? Math.random;
-  const roll = rng();
   log.push(
     `${attacker.unit.name} draws ${bow.name} (${(engage.draw.drawFrac * 100).toFixed(0)}% draw · band ${opts.distanceBand}/${engage.draw.maxEngageBand}) with ${arrow.name}.`
   );
-  if (precisionMult < 1) {
-    log.push(
-      `Aim precision ×${precisionMult.toFixed(2)} (${aim} @ band ${opts.distanceBand}).`
-    );
-  } else if (aim === 'chest') {
-    const fringe = calcChestFringeShare({
-      weaponSkill,
-      distanceBand: opts.distanceBand,
-    });
-    log.push(
-      `Center-mass aim (chest) · extremity splash ${(fringe * 100).toFixed(0)}%.`
-    );
-  }
-  log.push(
-    `Accuracy ${(accuracy * 100).toFixed(0)}% (roll ${roll.toFixed(2)}).`
-  );
 
-  if (roll >= accuracy) {
+  const draw = engage.draw;
+  const spendMiss = (reason: string) => {
     const b = attacker.unit.combatStats.base;
     b.staminaCurrent = Math.max(
       0,
       roundToThousandths(b.staminaCurrent - drawCost)
     );
     log.push(
-      `Miss — arrow spent. Draw stamina −${drawCost} → ${b.staminaCurrent}.`
+      `${reason} Draw stamina −${drawCost} → ${b.staminaCurrent}.`
     );
     return {
-      kind: 'miss',
+      kind: 'miss' as const,
       log,
       attacker,
       defender,
       accuracy,
-      drawFrac: engage.draw.drawFrac,
-      maxEngageBand: engage.draw.maxEngageBand,
+      drawFrac: draw.drawFrac,
+      maxEngageBand: draw.maxEngageBand,
     };
+  };
+
+  if (opts.releaseGrade) {
+    const scaleNote =
+      opts.distanceWindowScale != null
+        ? ` · window ×${opts.distanceWindowScale.toFixed(2)}`
+        : '';
+    log.push(
+      `Release ${opts.releaseGrade}${scaleNote} at band ${opts.distanceBand}.`
+    );
+    if (opts.releaseGrade === 'miss') {
+      return spendMiss('Mistimed release — arrow spent.');
+    }
+  } else {
+    const roll = rng();
+    if (precisionMult < 1) {
+      log.push(
+        `Aim precision ×${precisionMult.toFixed(2)} (${aim} @ band ${opts.distanceBand}).`
+      );
+    } else if (aim === 'chest') {
+      const fringe = calcChestFringeShare({
+        weaponSkill,
+        distanceBand: opts.distanceBand,
+      });
+      log.push(
+        `Center-mass aim (chest) · extremity splash ${(fringe * 100).toFixed(0)}%.`
+      );
+    }
+    log.push(
+      `Accuracy ${(accuracy * 100).toFixed(0)}% (roll ${roll.toFixed(2)}).`
+    );
+
+    if (roll >= accuracy) {
+      return spendMiss('Miss — arrow spent.');
+    }
   }
+
+  const critMultiplier =
+    opts.releaseGrade === 'crit'
+      ? opts.critMultiplier != null && opts.critMultiplier > 1
+        ? opts.critMultiplier
+        : COMBAT_TUNING.rhythm.critAttackMultiplier
+      : opts.releaseGrade === 'hit'
+        ? 1
+        : opts.critMultiplier;
 
   const energy = calcRangedAttackValue({
     unit: attacker.unit,
@@ -186,7 +223,7 @@ export function resolveRangedAttack(
     draw: engage.draw,
     arrow,
     distanceBand: opts.distanceBand,
-    critMultiplier: opts.critMultiplier,
+    critMultiplier,
     itemsById: attacker.itemsById,
   });
 

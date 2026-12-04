@@ -586,6 +586,83 @@ export const LEWD_TUNING = {
     skinshipTargetIntimacyMax: 6.0,
     /** Multiply orientationResistance for skinship-tier acts (0 = ignore resist). */
     skinshipOrientationResistMult: 0.12,
+    /**
+     * Recipient intimacy-budget credit from BAC (situational — does not
+     * write Desire). Personal onset/gain on LewdStatic × temperament paint.
+     */
+    alcoholInhibition: {
+      /** Budget points at full saturation (before temperament). */
+      maxCredit: 26,
+      /** Steepness of 1 − exp(−k × excessBac × gain/5). */
+      curveK: 22,
+      /** Temperament mult on credit (blended primary/secondary). */
+      temperament: {
+        Sanguine: 1.2,
+        Choleric: 1.1,
+        Phlegmatic: 0.9,
+        Melancholic: 0.82,
+      } as Record<string, number>,
+    },
+    /**
+     * SoftCap-aware desireHeat drip from intimacy-allowed lewd beats.
+     * Rates are per hold-second; deepest allowed channel tier wins.
+     * Heat still clamps to sexualDesireSoftCap on write.
+     */
+    desireHeatDrip: {
+      skinshipPerSec: 0.35,
+      chargedPerSec: 1.1,
+      genitalPerSec: 3.2,
+      /** heat *= 1 − orientEff × this (early F→F resistance damps accrual). */
+      orientDamp: 0.7,
+      /** intensity 1→~0.7, intensity 5→~1.0, intensity 10→~1.15 */
+      intensityRef: 5,
+      /** Proactive→recipient mirror when they can accrue (native often). */
+      reciprocalMult: 0.55,
+      /** Skip drip when softCap at-or-below this (stranger noise floor). */
+      minSoftCap: 1,
+      /**
+       * Perceived physical attraction (0–10) → heat mult toward target.
+       * score 5 → ×1; 10 → ×(1+halfSpan).
+       */
+      allureHeatHalfSpan: 0.32,
+    },
+    /**
+     * Perceived physical attraction → giver push desireCtx mult.
+     */
+    allurePushHalfSpan: 0.22,
+    /**
+     * How observers weigh face / hair / body-match / height when scoring
+     * a target. F observers emphasize face+hair; body prefs still apply
+     * but weaker. M→F puts more weight on body match.
+     */
+    physicalAttraction: {
+      /** Ideal height delta (inches): F wants M this much taller; M wants F this much shorter. */
+      idealHeightDeltaIn: 4,
+      /** Soft width of height band (inches) around the ideal. */
+      heightBandIn: 5,
+      /** Max contribution of height term (0–1 before weight). */
+      heightMatchFloor: 0.35,
+      observerWeights: {
+        /** Observer F → any target */
+        F: { face: 0.36, hair: 0.28, body: 0.22, height: 0.14 },
+        /** Observer M → F (M→M hard-blocked elsewhere) */
+        M: { face: 0.26, hair: 0.16, body: 0.42, height: 0.16 },
+      },
+      /** Within female body match: relative trait weights (renormalized). */
+      femaleBodyTraitWeights: {
+        breast: 0.28,
+        hip: 0.28,
+        buttock: 0.22,
+        fitness: 0.22,
+      },
+      /** Within male body match. */
+      maleBodyTraitWeights: {
+        shoulderChest: 0.55,
+        fitness: 0.45,
+      },
+      /** Hair length match share vs hairAppearance absolute (within hair term). */
+      hairLengthShare: 0.4,
+    },
   },
 
   /**
@@ -967,6 +1044,48 @@ export const LEWD_TUNING = {
     genitalPhysioMult: 1.0,
     /** Residual erogenous share for non-bodily actor parts (hands, etc.). */
     nonBodilyErogenousMult: 0.28,
+    /**
+     * Holdback when recipient intimacy budget wouldn't allow this depth.
+     * Slack = recipientBudget − need. Soft when below softMargin; hard when
+     * ≤ −hardGap. partnerRegard (0–10) shifts both thresholds.
+     */
+    partnerHold: {
+      /** At regard 5: soft hold begins when slack &lt; this. */
+      softMarginAtRegard5: 8,
+      /** At regard 5: hard hold when slack ≤ −this. */
+      hardGapAtRegard5: 22,
+      /** Extra softMargin per regard point above 5 (negative below). */
+      softMarginPerRegard: 1.6,
+      /** Hard gap shrinks as regard rises (holds sooner). */
+      hardGapPerRegard: 2.2,
+      softMarginMin: 2,
+      softMarginMax: 18,
+      hardGapMin: 10,
+      hardGapMax: 36,
+      /**
+       * Willingness = self × (selfishBlend + (1−selfishBlend)×receptivity01).
+       * Higher regard → lower selfishBlend (more braked by partner mood).
+       */
+      selfishBlendAtRegard0: 0.55,
+      selfishBlendAtRegard10: 0.08,
+      /** Temperament paint on effective partnerRegard (±). */
+      temperamentRegard: {
+        Sanguine: -0.6,
+        Choleric: -0.8,
+        Phlegmatic: 0.5,
+        Melancholic: 0.9,
+      } as Record<string, number>,
+      /**
+       * Liquid courage: proactive BAC erodes effective partnerRegard.
+       * Uses the giver's alcoholInhibitionOnsetBac / Gain (same personal curve).
+       */
+      liquidCourage: {
+        /** Max regard points stripped at full courage01. */
+        maxRegardErosion: 5.5,
+        /** Steepness of 1 − exp(−k × excessBac × gain/5). */
+        curveK: 20,
+      },
+    },
   },
 
   /**

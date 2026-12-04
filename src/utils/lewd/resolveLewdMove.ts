@@ -1,5 +1,8 @@
 import type { Unit as DetailedUnit } from '../../types/characters';
-import type { RelationshipGraph } from '../social/relationshipState';
+import {
+  getEdge,
+  type RelationshipGraph,
+} from '../social/relationshipState';
 import {
   createEncounterArousalState,
   updateEncounterArousal,
@@ -27,6 +30,7 @@ import {
   applyMaleOwnCrotchFluid,
 } from './fluidSoil';
 import { bondFromEdge } from './intimacyBond';
+import { applyDesireHeatDripFromLewdBeat } from './desireHeatDrip';
 import {
   computePrecumVolume01,
   maleGenitalClothContext,
@@ -69,7 +73,6 @@ import {
   painPsychShareFromContext,
 } from './painPsych';
 import { evaluateProactivePush } from './proactiveGiver';
-import { getEdge } from '../social/relationshipState';
 import { accrueVaginalSecretion } from './vaginalSecretion';
 
 export type { LewdChannel } from './lewdChannels';
@@ -151,6 +154,9 @@ export interface LewdMoveResult {
   pushWillingness: number;
   pushReadiness: 'ok' | 'softUnready' | 'hardUnready';
   pushRequiredArousal: number;
+  /** Recipient disinclination hold on the giver. */
+  partnerHold: 'ok' | 'soft' | 'hard';
+  partnerSlack: number;
   /** Primary / worst channel prefs for lab display. */
   preference: number;
   preferredIntensity: number;
@@ -171,6 +177,11 @@ export interface LewdMoveResult {
   vaginalTearNote: string | null;
   /** Saliva/oil act deposit note this beat (when applicable). */
   lubricantDepositNote: string | null;
+  /** Updated relationship graph when desireHeat dripped this beat. */
+  relationships?: RelationshipGraph;
+  /** Recipient→proactive desireHeat gained (softCap-clamped). */
+  desireHeatDelta: number;
+  desireHeatNote: string | null;
 }
 
 /**
@@ -208,7 +219,8 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     recipient,
     channels,
     proactiveEncounter.arousal,
-    relationships
+    relationships,
+    { climaxCount: encounter.climaxCount }
   );
 
   const resolved = analyzeChannels(
@@ -671,9 +683,11 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
   const primary = [...resolved].sort((a, b) => b.physioScore - a.physioScore)[0]!;
 
   const pushNote =
-    giver.pushReadiness === 'ok'
+    giver.pushReadiness === 'ok' && giver.partnerHold === 'ok'
       ? ''
-      : ` · push ${giver.pushReadiness}`;
+      : ` · push ${giver.pushReadiness}${
+          giver.partnerHold !== 'ok' ? ` · partner ${giver.partnerHold}` : ''
+        }`;
 
   const soilResult = applyDischargesToRecipientSoil(
     workingRecipient,
@@ -729,6 +743,33 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     );
     recipientAfterSoil = torn.unit;
     vaginalTearNote = torn.note || null;
+  }
+
+  let nextRelationships = relationships;
+  let desireHeatDelta = 0;
+  let desireHeatNote: string | null = null;
+  if (relationships) {
+    const drip = applyDesireHeatDripFromLewdBeat({
+      graph: relationships,
+      recipient,
+      proactive,
+      resolved,
+      holdSeconds,
+    });
+    nextRelationships = drip.graph;
+    desireHeatDelta = drip.recipientDelta;
+    if (drip.recipientDelta > 0.05 || drip.proactiveDelta > 0.05) {
+      const bits = [
+        drip.tier ? `tier ${drip.tier}` : null,
+        drip.recipientDelta > 0.05
+          ? `heat +${drip.recipientDelta.toFixed(1)}`
+          : null,
+        drip.proactiveDelta > 0.05
+          ? `mirror +${drip.proactiveDelta.toFixed(1)}`
+          : null,
+      ].filter(Boolean);
+      desireHeatNote = bits.length > 0 ? bits.join(' · ') : null;
+    }
   }
 
   return {
@@ -806,6 +847,8 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     pushWillingness: giver.pushWillingness,
     pushReadiness: giver.pushReadiness,
     pushRequiredArousal: giver.pushRequiredArousal,
+    partnerHold: giver.partnerHold,
+    partnerSlack: giver.partnerSlack,
     preference: primary.preference,
     preferredIntensity: primary.preferredIntensity,
     maxIntensity: primary.maxIntensity,
@@ -814,6 +857,9 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     orificeComfortNote:
       orificeBeat.notes.length > 0 ? orificeBeat.notes.join(' · ') : null,
     analRaw01: orificeBeat.analRaw01,
+    relationships: nextRelationships,
+    desireHeatDelta,
+    desireHeatNote,
     analTear: orificeBeat.analTear,
     analTearNote,
     vaginalRaw01: orificeBeat.vaginalRaw01,

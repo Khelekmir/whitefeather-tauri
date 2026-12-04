@@ -11,7 +11,9 @@ import type {
  * Sign convention: short-term axes are unipolar intensities (0–100).
  * Negative weights on faded irritation/hurt reduce standing respect/affection.
  *
- * Desire-targeted rows are still gated by sexualDesireAllowed at apply time.
+ * Desire-targeted rows crystallize when softCap &gt; 0 (see drift apply:
+ * `sexualDesireSoftCap`); writes clamp to that cap. Native attraction is
+ * not required — F→F can fill Desire up to the erodable softCap.
  */
 export type CrystallizationWeights = Partial<
   Record<LongTermRelationshipId, number>

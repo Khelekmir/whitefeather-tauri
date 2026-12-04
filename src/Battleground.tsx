@@ -52,6 +52,7 @@ import {
   resolveNpcDefense,
 } from './utils/combat/resolveNpcDefense';
 import { AimTargetPanel, AIM_ZONE_LABELS } from './components/AimTargetPanel';
+import { CombatMap } from './components/CombatMap';
 import { AttackRhythmQte } from './components/AttackRhythmQte';
 import {
   canBlockWith,
@@ -74,6 +75,9 @@ import {
   calcChestFringeShare,
   calcRangedAccuracy,
   calcRangedAimPrecisionMult,
+  bowReleaseRhythmWindow,
+  calcRangedQteBandScale,
+  canEngageAtBand,
   isBowItem,
   listOwnedArrows,
 } from './utils/combat/calcRangedAttack';
@@ -125,6 +129,12 @@ type AttackDirection = 'leftToRight' | 'rightToLeft';
 interface PendingRhythmAttack {
   direction: AttackDirection;
   rhythmWindow: RhythmWindow;
+  /** Player bow release. Distance scale is already in the window. */
+  ranged?: {
+    distanceBand: number;
+    arrowTemplateId: string;
+    bandScale: number;
+  };
 }
 
 /** Player (left) defense QTE — LMB dodge / RMB parry. */
@@ -932,11 +942,16 @@ function MatchupPreview({
   defender,
   aim,
   label,
+  distanceBand = 1,
+  shotKind = 'melee',
 }: {
   attacker: CombatantSnapshot | null;
   defender: CombatantSnapshot | null;
   aim: AttackTargetKey;
   label: string;
+  distanceBand?: number;
+  /** Player bow release uses the distance-scaled QTE. NPC bows stay on the accuracy roll. */
+  shotKind?: 'melee' | 'player-bow' | 'npc-bow';
 }) {
   if (!attacker || !defender) return null;
   const strike = attacker.unit.combatStats.currentStance.strike;
@@ -964,10 +979,21 @@ function MatchupPreview({
   const competence = calcRhythmCompetence(attacker.unit, weaponType, strike, {
     itemsById: attacker.itemsById,
   });
-  const rhythmWindow = scaleRhythmWindowFromCompetence(
-    matchup.windowFactor,
-    competence
-  );
+  const weaponSkill =
+    (attacker.unit.combatStats.weaponSkill as Record<string, number>)[
+      weaponType
+    ] ?? 1;
+  const bowRelease =
+    shotKind === 'player-bow'
+      ? bowReleaseRhythmWindow({
+          competence,
+          distanceBand,
+          weaponSkill,
+        })
+      : null;
+  const rhythmWindow =
+    bowRelease?.window ??
+    scaleRhythmWindowFromCompetence(matchup.windowFactor, competence);
   const bands = bandDurationsMs(rhythmWindow);
   const relationColor =
     matchup.relation === 'opposite'
@@ -1023,9 +1049,27 @@ function MatchupPreview({
         {competence.weaponFamily.toFixed(2)} · general {competence.weaponGeneral.toFixed(2)}
       </div>
       <div style={{ opacity: 0.8, marginTop: 2 }}>
-        rhythm QTE: collapse {bands.totalMs} ms · hit band ~{bands.hitMs} ms · crit band ~
-        {bands.critMs} ms
-        <span style={{ opacity: 0.55 }}> (if rhythm on)</span>
+        {shotKind === 'npc-bow' ? (
+          <>
+            NPC loose uses the accuracy roll
+            <span style={{ opacity: 0.55 }}>
+              {' '}
+              (player release at this band would be ×
+              {calcRangedQteBandScale({ distanceBand, weaponSkill }).toFixed(2)})
+            </span>
+          </>
+        ) : bowRelease ? (
+          <>
+            release QTE: collapse {bands.totalMs} ms · hit band ~{bands.hitMs} ms ·
+            crit band ~{bands.critMs} ms · distance ×{bowRelease.bandScale.toFixed(2)}
+          </>
+        ) : (
+          <>
+            rhythm QTE: collapse {bands.totalMs} ms · hit band ~{bands.hitMs} ms · crit
+            band ~{bands.critMs} ms
+            <span style={{ opacity: 0.55 }}> (if rhythm on)</span>
+          </>
+        )}
       </div>
       {!matchup.weaponOnPreferredLine && (
         <div style={{ opacity: 0.7 }}>
@@ -1138,6 +1182,13 @@ function Battleground() {
       distanceBand: engagementBand,
     });
   }, [activeIsBow, aim, activeWeaponSkill, engagementBand]);
+  const activeReleaseScale = useMemo(() => {
+    if (!activeIsBow) return null;
+    return calcRangedQteBandScale({
+      distanceBand: engagementBand,
+      weaponSkill: activeWeaponSkill,
+    });
+  }, [activeIsBow, engagementBand, activeWeaponSkill]);
   const activeAccuracyPreview = useMemo(() => {
     if (!activeAttacker || !activeDraw || !activeMainhand?.weaponType) return null;
     return calcRangedAccuracy({
@@ -1714,14 +1765,28 @@ function Battleground() {
     ]);
   };
 
-  const fireRangedShot = (direction: AttackDirection) => {
+  const fireRangedShot = (
+    direction: AttackDirection,
+    shot?: {
+      releaseGrade: RhythmGrade;
+      distanceBand: number;
+      arrowTemplateId: string;
+      bandScale: number;
+    }
+  ) => {
     if (!left || !right) return;
     const attacker = direction === 'leftToRight' ? left : right;
     const defender = direction === 'leftToRight' ? right : left;
     const result = resolveRangedAttack(attacker, defender, {
-      distanceBand: engagementBand,
-      arrowTemplateId,
+      distanceBand: shot?.distanceBand ?? engagementBand,
+      arrowTemplateId: shot?.arrowTemplateId ?? arrowTemplateId,
       aim,
+      releaseGrade: shot?.releaseGrade,
+      distanceWindowScale: shot?.bandScale,
+      critMultiplier:
+        shot?.releaseGrade === 'crit'
+          ? COMBAT_TUNING.rhythm.critAttackMultiplier
+          : undefined,
     });
     const atkAgg = applyLodgedActionAggravation(result.attacker, 'loose');
     if (direction === 'leftToRight') {
@@ -1760,7 +1825,55 @@ function Battleground() {
     }
 
     if (rangedBow) {
-      // First cut: accuracy RNG (no attack QTE for bows yet).
+      // Player release QTE is always on. The melee rhythm toggle does not gate it.
+      // NPC shots stay on the accuracy roll.
+      if (direction === 'leftToRight') {
+        const weaponType = fighterWeaponType(attacker);
+        const engage = canEngageAtBand(
+          attacker.unit.combatStats.base.strength,
+          weaponType,
+          engagementBand
+        );
+        if (!engage.ok) {
+          pushLog(engage.message);
+          return;
+        }
+        const stock = listOwnedArrows(attacker.itemsById).find(
+          (a) => a.templateId === arrowTemplateId
+        );
+        if (!stock || stock.count < 1) {
+          pushLog(`${attacker.unit.name} has no ${arrowTemplateId} left.`);
+          return;
+        }
+        const atkSnap = leftSnap;
+        if (!atkSnap) return;
+        const strike = attacker.unit.combatStats.currentStance.strike;
+        const competence = calcRhythmCompetence(attacker.unit, weaponType, strike, {
+          itemsById: attacker.itemsById,
+        });
+        const weaponSkill =
+          (attacker.unit.combatStats.weaponSkill as Record<string, number>)[
+            weaponType
+          ] ?? 1;
+        const release = bowReleaseRhythmWindow({
+          competence,
+          distanceBand: engagementBand,
+          weaponSkill,
+        });
+        setPendingRhythm({
+          direction,
+          rhythmWindow: release.window,
+          ranged: {
+            distanceBand: engagementBand,
+            arrowTemplateId,
+            bandScale: release.bandScale,
+          },
+        });
+        pushLog(
+          `Drawing at band ${engagementBand} — time the release (hit window ×${release.bandScale.toFixed(2)} vs close range).`
+        );
+        return;
+      }
       fireRangedShot(direction);
       return;
     }
@@ -1782,8 +1895,18 @@ function Battleground() {
     detail?: { scale?: number; zone?: AttackTimingZone }
   ) => {
     if (!pendingRhythm || !left || !right) return;
-    const { direction } = pendingRhythm;
+    const { direction, ranged } = pendingRhythm;
     setPendingRhythm(null);
+
+    if (ranged) {
+      fireRangedShot(direction, {
+        releaseGrade: grade,
+        distanceBand: ranged.distanceBand,
+        arrowTemplateId: ranged.arrowTemplateId,
+        bandScale: ranged.bandScale,
+      });
+      return;
+    }
 
     // Player→NPC: QTE already zoned (flash shows NPC DODGE / PARRY / HIT / CRIT).
     if (direction === 'leftToRight' && detail?.zone) {
@@ -1832,6 +1955,25 @@ function Battleground() {
     setLeftPressureHold(false);
     setRightPressureHold(false);
     pushLog('Reset to Amberyl vs Sain (fresh gear, health, preferred stances).');
+  };
+
+  const attackButtonLabel = (direction: AttackDirection) => {
+    const who = direction === 'leftToRight' ? 'Player → NPC' : 'NPC → Player';
+    const shooter = direction === 'leftToRight' ? left : right;
+    const id = shooter?.unit.equipment.mainhand;
+    const item = id && shooter ? shooter.itemsById[id] ?? null : null;
+    if (isBowItem(item)) {
+      const qte = direction === 'leftToRight' ? ' (QTE)' : '';
+      return `${who} · LOOSE band ${engagementBand}${qte}`;
+    }
+    const qte = useRhythm ? ' (QTE)' : '';
+    const mode =
+      ATTACK_MODE_LABELS[
+        direction === attackDir
+          ? attackMode
+          : clampAttackMode(fighterWeaponType(shooter), attackMode)
+      ];
+    return `${who}${qte} · ${mode}`;
   };
 
   const patchStance = (side: 'left' | 'right', patch: Partial<CombatStance>) => {
@@ -1901,10 +2043,14 @@ function Battleground() {
           }}
         >
           Click the defender silhouette to pick an aim zone (8 regions). Optional attack-rhythm
-          QTE (Legend of Dragoon–style square) gates the hit; toggle it off for instant 100% hits.
-          Player→NPC: NPC dodge/parry carve attack QTE band edges. NPC→Player: dodge/parry QTE, then shield-block QTE if equipped.
+          QTE (Legend of Dragoon–style square) gates melee; toggle it off for instant melee hits.
+          A player bow always uses that square: farther bands shrink the hit window, and bow skill widens it back.
+          Player→NPC melee: NPC dodge/parry carve attack QTE band edges. NPC→Player: dodge/parry QTE, then shield-block QTE if equipped.
+          NPC bows stay on the accuracy roll.
         </p>
       </header>
+
+      <CombatMap />
 
       {pendingRhythm ? (
         <AttackRhythmQte
@@ -1919,17 +2065,21 @@ function Battleground() {
             aim,
           }}
           hint={
-            pendingRhythm.direction === 'leftToRight'
-              ? 'Time the strike — hit-band edges can be NPC dodge/parry'
-              : 'Time the strike on the aimed zone'
+            pendingRhythm.ranged
+              ? `Loose the arrow — band ${pendingRhythm.ranged.distanceBand} window ×${pendingRhythm.ranged.bandScale.toFixed(2)}`
+              : pendingRhythm.direction === 'leftToRight'
+                ? 'Time the strike — hit-band edges can be NPC dodge/parry'
+                : 'Time the strike on the aimed zone'
           }
           npcDefenseZones={
-            pendingRhythm.direction === 'leftToRight' && right && left
-              ? (() => {
-                  const c = calcDefenseChancesVsAttacker(right, left);
-                  return { dodge: c.dodge, parry: c.parry };
-                })()
-              : undefined
+            pendingRhythm.ranged
+              ? undefined
+              : pendingRhythm.direction === 'leftToRight' && right && left
+                ? (() => {
+                    const c = calcDefenseChancesVsAttacker(right, left);
+                    return { dodge: c.dodge, parry: c.parry };
+                  })()
+                : undefined
           }
           onResult={(grade, detail) => onRhythmResult(grade, detail)}
           onCancel={() => {
@@ -2111,6 +2261,14 @@ function Battleground() {
             defender={defenderSnap}
             aim={aim}
             label={attackDir === 'leftToRight' ? 'Player → NPC' : 'NPC → Player'}
+            distanceBand={engagementBand}
+            shotKind={
+              activeIsBow
+                ? attackDir === 'leftToRight'
+                  ? 'player-bow'
+                  : 'npc-bow'
+                : 'melee'
+            }
           />
 
           <label
@@ -2141,8 +2299,8 @@ function Battleground() {
               Use attack rhythm
               <span style={{ display: 'block', opacity: 0.6, fontSize: 10, marginTop: 2 }}>
                 {useRhythm
-                  ? 'ON — shrinking square QTE (miss / hit / crit)'
-                  : 'OFF — bypass with 100% hit (lab default)'}
+                  ? 'ON — melee uses the shrinking square. Player bow releases always do.'
+                  : 'OFF — melee connects. Player bow releases still use the square.'}
               </span>
             </span>
           </label>
@@ -2251,6 +2409,11 @@ function Battleground() {
                     <span style={{ color: '#fca5a5' }}> — out of draw reach</span>
                   ) : null}
                 </div>
+                {activeReleaseScale != null && attackDir === 'leftToRight' ? (
+                  <div style={{ opacity: 0.8 }}>
+                    Release window ×{activeReleaseScale.toFixed(2)} vs close range · QTE
+                  </div>
+                ) : null}
                 {activeAccuracyPreview != null ? (
                   <div style={{ opacity: 0.75 }}>
                     Acc preview {(activeAccuracyPreview * 100).toFixed(0)}% ·{' '}
@@ -2375,12 +2538,7 @@ function Battleground() {
               !!pendingRhythm || !!pendingPlayerDefense || !!pendingPlayerBlock
             }
           >
-            {attackDir === 'leftToRight'
-              ? 'Player → NPC Attack'
-              : 'NPC → Player Attack'}
-            {activeIsBow
-              ? ` · LOOSE band ${engagementBand}`
-              : `${useRhythm ? ' (QTE)' : ''} · ${ATTACK_MODE_LABELS[attackMode]}`}
+            {attackButtonLabel(attackDir)}
           </button>
           <button
             type="button"
@@ -2392,10 +2550,9 @@ function Battleground() {
               !!pendingRhythm || !!pendingPlayerDefense || !!pendingPlayerBlock
             }
           >
-            {attackDir === 'leftToRight'
-              ? 'NPC → Player Attack'
-              : 'Player → NPC Attack'}
-            {useRhythm && !activeIsBow ? ' (QTE)' : ''}
+            {attackButtonLabel(
+              attackDir === 'leftToRight' ? 'rightToLeft' : 'leftToRight'
+            )}
           </button>
           <button
             type="button"

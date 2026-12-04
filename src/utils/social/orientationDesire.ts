@@ -90,6 +90,21 @@ export function intimateEncounterAllowed(
   return !sexualPairingHardBlocked(from, to);
 }
 
+/**
+ * Room under the Desire / desireHeat soft cap for accrual writers.
+ * True for native attraction (cap 100) and for erodable F→F once closeness
+ * opens a softCap &gt; 0. False for M→M and other hard mismatches.
+ * Distinct from {@link hasNativeAttractionToward} / sexualDesireAllowed,
+ * which remain the uncapped / “interested” identity gate.
+ */
+export function canAccrueSexualDesire(
+  from: AttractionUnit,
+  to: Pick<AttractionUnit, 'sex'>,
+  edge?: DirectedRelationship | null
+): boolean {
+  return sexualDesireSoftCap(from, to, edge) > 0;
+}
+
 export function sexualDesireAllowedBySex(
   fromSex: Sex,
   toSex: Sex,

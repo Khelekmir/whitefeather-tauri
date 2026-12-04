@@ -120,6 +120,22 @@ export function scaleRhythmWindowFromCompetence(
   });
 }
 
+/**
+ * Shrink an already-built release window by distance.
+ * `bandScale` is 1 at close range and lower farther out (`calcRangedQteBandScale`).
+ * Crit stays inside the hit band.
+ */
+export function scaleRangedReleaseWindow(
+  base: RhythmWindow,
+  bandScale: number
+): RhythmWindow {
+  const Q = COMBAT_TUNING.ranged.qte;
+  const s = Math.max(0, Math.min(1, bandScale));
+  const hitBand = Math.max(Q.hitBandMin, base.hitBand * s);
+  const critBand = Math.min(hitBand, Math.max(Q.critBandMin, base.critBand * s));
+  return { ...base, hitBand, critBand };
+}
+
 /** Outer square scale at normalized time t ∈ [0, 1]. */
 export function outerScaleAt(t: number, window: RhythmWindow): number {
   const u = Math.max(0, Math.min(1, t));

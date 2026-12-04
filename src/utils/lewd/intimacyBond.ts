@@ -80,11 +80,13 @@ export function resolveMeltBudgetCredit(climaxCount: number): number {
  * How much relational "room" the recipient has for this partner's intimacy.
  * Desire is the main deep unlock; trust/affection support; hurt/suspicion contract.
  * Optional climaxCount adds temporary resolve-melt credit.
+ * Optional alcoholBudgetCredit is situational BAC inhibition (does not write Desire).
  */
 export function intimacyBudgetFromBond(
   bond: BondSnapshot,
   orientationResistance = 0,
-  climaxCount = 0
+  climaxCount = 0,
+  alcoholBudgetCredit = 0
 ): number {
   const B = T.bond;
   const resist = Math.max(0, Math.min(1, orientationResistance));
@@ -101,7 +103,8 @@ export function intimacyBudgetFromBond(
     (bond.guilt / 100) * B.guiltPenalty +
     B.budgetSlack -
     resist * B.orientationResistanceBudgetTax +
-    resolveMeltBudgetCredit(climaxCount)
+    resolveMeltBudgetCredit(climaxCount) +
+    Math.max(0, alcoholBudgetCredit)
   );
 }
 
@@ -135,12 +138,14 @@ export function intimacyAllowedForAct(
   bond: BondSnapshot,
   intimacyRequired: number,
   orientationResistance = 0,
-  climaxCount = 0
+  climaxCount = 0,
+  alcoholBudgetCredit = 0
 ): boolean {
   const budget = intimacyBudgetFromBond(
     bond,
     orientationResistance,
-    climaxCount
+    climaxCount,
+    alcoholBudgetCredit
   );
   return budget >= intimacyRequired * T.bond.requirementScale;
 }

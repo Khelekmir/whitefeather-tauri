@@ -28,6 +28,7 @@ import {
 } from './cycleBodilyState';
 import { isPostOrgasmHypersensTarget } from './encounterArousal';
 import { hormonesForUnit } from './ovulationCycle';
+import { alcoholInhibitionBudgetCredit } from './bacLewdInhibition';
 import {
   bodyCommit01,
   bondFromEdge,
@@ -396,6 +397,8 @@ function resolveOneChannel(
     action.intimacy,
     targetBit.intimacy
   );
+  // Recipient BAC softens intimacy gates (personal onset/gain × temperament).
+  const alcoholCredit = alcoholInhibitionBudgetCredit(recipient);
   // Involuntary body reactions (orgasm clench) bypass intimacy hard-block.
   const intimacyAllowed =
     channel.source === 'reaction' ||
@@ -403,7 +406,8 @@ function resolveOneChannel(
       ctx.bond,
       intimacyRequired,
       orientForGate,
-      gateOpts.climaxCount
+      gateOpts.climaxCount,
+      alcoholCredit
     );
 
   let arousalRequired = requiredArousalForAct(

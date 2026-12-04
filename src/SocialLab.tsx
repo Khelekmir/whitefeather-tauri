@@ -1612,8 +1612,8 @@ function RelationshipsPanel({
       <p style={{ margin: '0 0 12px', fontSize: 12, opacity: 0.65 }}>
         Directed edges (A→B ≠ B→A). Short-term weather decays to 0 on Pass Time (λ=
         {RELATIONSHIP_DRIFT_TUNING.shortTermLambdaPerHour}/h) and crystallizes a shaved fraction into
-        long-term (gain ×{RELATIONSHIP_DRIFT_TUNING.crystallizeGain}). Desire respects attraction
-        flags; M→M Desire is never allowed.
+        long-term (gain ×{RELATIONSHIP_DRIFT_TUNING.crystallizeGain}). Desire / desireHeat
+        accrue under softCap (native uncapped; erodable F→F up to ~38); M→M is never allowed.
       </p>
 
       {!partner ? (

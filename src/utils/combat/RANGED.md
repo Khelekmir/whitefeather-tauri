@@ -7,9 +7,11 @@
 
 ## Shot pipeline
 1. Range / draw gate  
-2. Consume one arrow from owned bank  
-3. Accuracy RNG (weapon skill + SKL + AGI soft × distance × draw × **aim precision**)  
+2. **Player loose:** collapsing-square release QTE (`bowReleaseRhythmWindow`), whether or not melee attack rhythm is on. Same grading as melee. Distance multiplies hit/crit band width (`ranged.qte`, ×1 at band 1, toward `bandScaleAtMaxRange` at band 5). Bow rank relieves that squeeze (`skillRelief` on the accuracy skill curve) and also feeds competence. A miss spends the arrow and draw stamina. Hit/crit skips the accuracy roll; crit uses the melee crit multiplier. Cancel does not loose.  
+3. **NPC shot:** consume one arrow, then accuracy RNG (weapon skill + SKL + AGI soft × distance × draw × **aim precision**)
 4. On hit: attack value from draw energy × tip × mass × falloff → existing armor + **thrust** bleed split  
+
+NPC arrows are not dodged with the melee defense QTE. Aim tables still place a connecting shot.
 
 ## Aim precision
 - **Chest** — no extra accuracy tax (center mass).

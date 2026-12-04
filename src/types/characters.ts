@@ -434,8 +434,90 @@ export interface LewdExperience {
   encounters: number;
 }
 
+/**
+ * Authored physical looks (0–10 scales unless noted).
+ * Body trait magnitudes are not globally “better”; observers match them to prefs.
+ * Face / hair appearance are absolute beauty; hair length is preference-matched.
+ *
+ * Conversion legend (authoring aid — not bra cups / clothing sizes):
+ * - faceBeauty: 0–2 plain · 3–4 ordinary · 5 pleasant · 6–7 attractive ·
+ *   8 striking · 9–10 legendary
+ * - hairLength: 0 cropped · 1–2 short (nape/ear) · 3–4 chin/jaw · 5 shoulder ·
+ *   6–7 mid-back · 8–9 waist · 10 past waist
+ * - hairAppearance: 0–2 dull/unkempt · 3–4 plain · 5 tidy · 6–7 lustrous ·
+ *   8–9 striking · 10 exquisite
+ * - breastSize: 0 flat · 1–2 slight · 3 modest · 4 soft handful · 5 hand-filling ·
+ *   6 full · 7 ample · 8 heavy · 9–10 extreme
+ * - hipWidth: 0–1 narrow · 2–3 slim · 4 gentle curve · 5 balanced · 6 full ·
+ *   7 wide · 8–9 very wide · 10 extreme
+ * - buttockFullness: 0–1 flat · 2–3 slight · 4 modest · 5 rounded · 6 full ·
+ *   7 plump · 8–9 very full · 10 extreme
+ * - shoulderChestWidth: 0–2 narrow · 3–4 slender · 5 average · 6 solid ·
+ *   7 broad · 8 very broad · 9–10 massive
+ * - fitness: 0–1 sedentary soft · 2–3 soft/untoned · 4 gently soft · 5 average ·
+ *   6 toned · 7 athletic · 8 labor-hard · 9–10 peak
+ * - penisSize (stored; unused until visible): ~5 average · 6–7 above · 8+ large
+ * - clothing `allure` (LewdStatic): 0–2 drab/armor · 3–4 plain · 5 ordinary ·
+ *   6 flattering · 7 alluring · 8–9 striking · 10 dazzling
+ */
+export interface PhysicalAppearance {
+  /** Facial beauty 0–10 (legendary ~9–10). */
+  faceBeauty: number;
+  /** Hair length 0–10 (0 cropped … 5 shoulder … 10 past waist). */
+  hairLength: number;
+  /** Hair grooming / luster / style appeal 0–10. */
+  hairAppearance: number;
+  /** Bust fullness 0–10 (used when target is F). See scale legend above. */
+  breastSize: number;
+  /** Hip width 0–10 (used when target is F). */
+  hipWidth: number;
+  /** Buttocks fullness 0–10 (used when target is F). */
+  buttockFullness: number;
+  /** Shoulder / chest breadth 0–10 (used when target is M). */
+  shoulderChestWidth: number;
+  /** Physical fitness / tone 0–10. */
+  fitness: number;
+  /**
+   * Optional; not used in clothed attraction (invisible until exposed).
+   * Reserved for later desire/arousal when genital is visible.
+   */
+  penisSize?: number;
+}
+
+/**
+ * Ideal body/hair values this character finds attractive (0–10).
+ * Matched against a target's PhysicalAppearance — not global beauty rankings.
+ */
+export interface AttractionPrefs {
+  preferredHairLength: number;
+  preferredBreastSize: number;
+  preferredHipWidth: number;
+  preferredButtockFullness: number;
+  preferredShoulderChestWidth: number;
+  preferredFitness: number;
+  /**
+   * Preference curve sharpness (default ~2.2). Lower = broader taste;
+   * higher = pickier about body match.
+   */
+  preferenceSharpness?: number;
+}
+
 export interface LewdStatic {
+  /**
+   * Clothing / presentation allure (0–10). Item bonuses stack here later
+   * (dancer attire vs plate). Physical Desire math uses `appearance` +
+   * observer `attractionPrefs` instead of this field alone.
+   */
   allure: number;
+  /**
+   * Face / hair / gendered body traits. Height lives on Unit (inches).
+   */
+  appearance: PhysicalAppearance;
+  /**
+   * Preferred body/hair values when evaluating others sexually.
+   * F observers weight face+hair higher and body prefs lower than M observers.
+   */
+  attractionPrefs: AttractionPrefs;
   libido: number;
   charisma: number;
   experience: {
@@ -457,6 +539,23 @@ export interface LewdStatic {
    * High appetite + warm bond → little/no psych discomfort from spank/bite.
    */
   painAppetite: number;
+  /**
+   * %BAC where lewd inhibition credit begins (recipient intimacy budget).
+   * Lower = Buzzed already softens gates; higher = needs Drunk+.
+   * Typical authored band ~0.02–0.10; default 0.05 (Tipsy).
+   */
+  alcoholInhibitionOnsetBac: number;
+  /**
+   * How hard inhibitions fall past onset (0–10). 5 = average;
+   * high = liquid courage; low = drunk but still guarded.
+   */
+  alcoholInhibitionGain: number;
+  /**
+   * How much the recipient's disinclination brakes this character as giver (0–10).
+   * High = holds earlier when partner isn't ready; low = bolder overshoot.
+   * Liquid courage (later) will temporarily lower effective regard.
+   */
+  partnerRegard: number;
   /**
    * Ilian Whitewing culture — sapphic bonding is normative (mentor/mentee etc.).
    * Counts as native attraction toward women for Desire gating.
@@ -1046,11 +1145,48 @@ export function createDefaultSocialStats(options?: {
   };
 }
 
+export function createDefaultPhysicalAppearance(
+  overrides?: Partial<PhysicalAppearance>
+): PhysicalAppearance {
+  return {
+    faceBeauty: 5,
+    hairLength: 5,
+    hairAppearance: 5,
+    breastSize: 5,
+    hipWidth: 5,
+    buttockFullness: 5,
+    shoulderChestWidth: 5,
+    fitness: 5,
+    ...overrides,
+  };
+}
+
+export function createDefaultAttractionPrefs(
+  overrides?: Partial<AttractionPrefs>
+): AttractionPrefs {
+  return {
+    preferredHairLength: 5,
+    preferredBreastSize: 5,
+    preferredHipWidth: 5,
+    preferredButtockFullness: 5,
+    preferredShoulderChestWidth: 5,
+    preferredFitness: 5,
+    preferenceSharpness: 2.2,
+    ...overrides,
+  };
+}
+
 export function createDefaultLewdStats(options?: {
   static?: Partial<LewdStatic>;
   dynamic?: Partial<LewdDynamic>;
   itemizedLewd?: ItemizedLewd;
 }): LewdStats {
+  const s = options?.static;
+  const {
+    appearance: appearanceOverride,
+    attractionPrefs: prefsOverride,
+    ...staticRest
+  } = s ?? {};
   return {
     static: {
       allure: 5,
@@ -1067,12 +1203,18 @@ export function createDefaultLewdStats(options?: {
       submissive: false,
       painTolerance: 5,
       painAppetite: 3,
+      alcoholInhibitionOnsetBac: 0.05,
+      alcoholInhibitionGain: 5,
+      partnerRegard: 5,
       whitewing: false,
       whitefeather: false,
       attractedToBoys: true,
       attractedToGirls: true,
       ovulationCycleLength: 28,
-      ...options?.static,
+      ...staticRest,
+      // Nested merges so Partial appearance/prefs do not wipe defaults.
+      appearance: createDefaultPhysicalAppearance(appearanceOverride),
+      attractionPrefs: createDefaultAttractionPrefs(prefsOverride),
     },
     dynamic: {
       lust: 0,

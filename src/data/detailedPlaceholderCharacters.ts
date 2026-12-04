@@ -140,9 +140,32 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         libido: 6,
         charisma: 5,
         submissive: true,
+        appearance: {
+          faceBeauty: 7.2,
+          hairLength: 6.5,
+          hairAppearance: 7,
+          breastSize: 6,
+          hipWidth: 5.5,
+          buttockFullness: 5.5,
+          shoulderChestWidth: 4,
+          fitness: 5.5,
+        },
+        attractionPrefs: {
+          preferredHairLength: 5,
+          preferredBreastSize: 5.5,
+          preferredHipWidth: 5.5,
+          preferredButtockFullness: 5.5,
+          preferredShoulderChestWidth: 6.5,
+          preferredFitness: 6,
+        },
         /** Eager when safe; wary of rough — low appetite, mid tolerance. */
         painTolerance: 4,
         painAppetite: 2,
+        /** Tipsy starts to matter; liquid courage above average. */
+        alcoholInhibitionOnsetBac: 0.045,
+        alcoholInhibitionGain: 6,
+        /** Cautious with partners who aren't ready. */
+        partnerRegard: 6,
         whitefeather: false,
         attractedToBoys: true,
         attractedToGirls: false,
@@ -266,8 +289,33 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         libido: 8,
         charisma: 7,
         submissive: false,
+        appearance: {
+          faceBeauty: 6.5,
+          hairLength: 3,
+          hairAppearance: 6,
+          breastSize: 2,
+          hipWidth: 4,
+          buttockFullness: 4,
+          shoulderChestWidth: 6.5,
+          fitness: 7,
+          penisSize: 6,
+        },
+        attractionPrefs: {
+          preferredHairLength: 7,
+          preferredBreastSize: 7,
+          preferredHipWidth: 6.5,
+          preferredButtockFullness: 6.5,
+          preferredShoulderChestWidth: 5,
+          preferredFitness: 5.5,
+          preferenceSharpness: 2.0,
+        },
         painTolerance: 6,
         painAppetite: 5,
+        /** Buzzed already loosens him; strong liquid courage. */
+        alcoholInhibitionOnsetBac: 0.03,
+        alcoholInhibitionGain: 7,
+        /** Flirt-forward — overshoots further before hard hold. */
+        partnerRegard: 3.5,
         whitefeather: false,
         attractedToBoys: false,
         attractedToGirls: true,
@@ -367,13 +415,36 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     },
     lewdStats: {
       static: {
-        allure: 6,
+        /** Clothing baseline; physical Desire uses appearance (legendary face). */
+        allure: 8,
         libido: 3,
         charisma: 6,
         submissive: false,
+        appearance: {
+          faceBeauty: 9.6,
+          hairLength: 8,
+          hairAppearance: 9.2,
+          breastSize: 5.5,
+          hipWidth: 5.5,
+          buttockFullness: 5.5,
+          shoulderChestWidth: 4.5,
+          fitness: 7.5,
+        },
+        attractionPrefs: {
+          preferredHairLength: 4,
+          preferredBreastSize: 5,
+          preferredHipWidth: 5,
+          preferredButtockFullness: 5,
+          preferredShoulderChestWidth: 7,
+          preferredFitness: 7.5,
+          preferenceSharpness: 2.4,
+        },
         /** Earnest; modest appetite for rough. */
         painTolerance: 5,
         painAppetite: 2,
+        partnerRegard: 6.5,
+        alcoholInhibitionOnsetBac: 0.055,
+        alcoholInhibitionGain: 4.5,
         whitewing: false,
         whitefeather: false,
         attractedToBoys: true,
@@ -491,8 +562,33 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         libido: 4,
         charisma: 4,
         submissive: false,
+        appearance: {
+          faceBeauty: 5.5,
+          hairLength: 2.5,
+          hairAppearance: 5.5,
+          breastSize: 2,
+          hipWidth: 4,
+          buttockFullness: 4,
+          shoulderChestWidth: 7,
+          fitness: 7.5,
+          penisSize: 5.5,
+        },
+        attractionPrefs: {
+          preferredHairLength: 6.5,
+          preferredBreastSize: 5.5,
+          preferredHipWidth: 5.5,
+          preferredButtockFullness: 5.5,
+          preferredShoulderChestWidth: 5,
+          preferredFitness: 6.5,
+          preferenceSharpness: 2.3,
+        },
         painTolerance: 5,
         painAppetite: 2,
+        /** Duty-bound — needs Drunk; modest looseness even then. */
+        alcoholInhibitionOnsetBac: 0.08,
+        alcoholInhibitionGain: 3,
+        /** Chivalrous — holds early when she isn't ready. */
+        partnerRegard: 8,
         whitefeather: false,
         attractedToBoys: false,
         attractedToGirls: true,
@@ -593,10 +689,28 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     },
     lewdStats: {
       static: {
-        allure: 6,
+        allure: 7,
         libido: 4,
         charisma: 7,
         submissive: false,
+        appearance: {
+          faceBeauty: 7.5,
+          hairLength: 6,
+          hairAppearance: 7.5,
+          breastSize: 6.5,
+          hipWidth: 6,
+          buttockFullness: 6,
+          shoulderChestWidth: 4,
+          fitness: 5,
+        },
+        attractionPrefs: {
+          preferredHairLength: 5,
+          preferredBreastSize: 6,
+          preferredHipWidth: 6,
+          preferredButtockFullness: 6,
+          preferredShoulderChestWidth: 7,
+          preferredFitness: 6,
+        },
         /** Bold / performative — higher appetite for sting. */
         painTolerance: 6,
         painAppetite: 7,
@@ -716,12 +830,36 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     },
     lewdStats: {
       static: {
-        allure: 5,
+        allure: 6,
         libido: 3,
         charisma: 4,
         submissive: true,
+        appearance: {
+          faceBeauty: 7.8,
+          hairLength: 7.5,
+          hairAppearance: 8,
+          breastSize: 4.5,
+          hipWidth: 5,
+          buttockFullness: 5,
+          shoulderChestWidth: 3.5,
+          fitness: 6,
+        },
+        attractionPrefs: {
+          preferredHairLength: 7,
+          preferredBreastSize: 5,
+          preferredHipWidth: 5.5,
+          preferredButtockFullness: 5.5,
+          preferredShoulderChestWidth: 6,
+          preferredFitness: 5.5,
+          preferenceSharpness: 2.0,
+        },
         painTolerance: 3,
         painAppetite: 2,
+        /** Shy — needs proper Drunk; modest credit even wasted. */
+        alcoholInhibitionOnsetBac: 0.075,
+        alcoholInhibitionGain: 4,
+        /** Gentle — won't push past a closed partner. */
+        partnerRegard: 7.5,
         whitewing: true,
         whitefeather: false,
         attractedToBoys: false,
@@ -840,6 +978,26 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         libido: 5,
         charisma: 7,
         submissive: false,
+        appearance: {
+          faceBeauty: 5.5,
+          hairLength: 3.5,
+          hairAppearance: 5.5,
+          breastSize: 2,
+          hipWidth: 4,
+          buttockFullness: 4,
+          shoulderChestWidth: 5.5,
+          fitness: 6.5,
+          penisSize: 5.5,
+        },
+        attractionPrefs: {
+          preferredHairLength: 6.5,
+          preferredBreastSize: 5.5,
+          preferredHipWidth: 5.5,
+          preferredButtockFullness: 5.5,
+          preferredShoulderChestWidth: 5,
+          preferredFitness: 5.5,
+          preferenceSharpness: 2.0,
+        },
         painTolerance: 5,
         painAppetite: 3,
         whitefeather: false,
@@ -950,10 +1108,28 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     },
     lewdStats: {
       static: {
-        allure: 7,
+        allure: 7.5,
         libido: 4,
         charisma: 6,
         submissive: false,
+        appearance: {
+          faceBeauty: 8.2,
+          hairLength: 7,
+          hairAppearance: 8,
+          breastSize: 6,
+          hipWidth: 6,
+          buttockFullness: 6,
+          shoulderChestWidth: 4,
+          fitness: 5.5,
+        },
+        attractionPrefs: {
+          preferredHairLength: 5.5,
+          preferredBreastSize: 5.5,
+          preferredHipWidth: 6,
+          preferredButtockFullness: 6,
+          preferredShoulderChestWidth: 7,
+          preferredFitness: 6.5,
+        },
         painTolerance: 4,
         painAppetite: 3,
         whitewing: false,
@@ -1058,10 +1234,33 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     },
     lewdStats: {
       static: {
-        allure: 5,
+        /** Clean travel kit — roguish charm without looking seedy. */
+        allure: 6,
         libido: 4,
         charisma: 3,
         submissive: false,
+        appearance: {
+          /** Roguish handsome, washed and kept. */
+          faceBeauty: 6.4,
+          hairLength: 3.2,
+          hairAppearance: 6.5,
+          breastSize: 2,
+          hipWidth: 4,
+          buttockFullness: 4,
+          shoulderChestWidth: 6.5,
+          /** Blade work — athletic without bulk. */
+          fitness: 7,
+          penisSize: 5.5,
+        },
+        attractionPrefs: {
+          preferredHairLength: 5.5,
+          preferredBreastSize: 5.5,
+          preferredHipWidth: 5.5,
+          preferredButtockFullness: 5.5,
+          preferredShoulderChestWidth: 5,
+          preferredFitness: 6,
+          preferenceSharpness: 2.1,
+        },
         painTolerance: 6,
         painAppetite: 2,
         whitefeather: false,
@@ -1180,6 +1379,27 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         libido: 4,
         charisma: 3,
         submissive: false,
+        appearance: {
+          faceBeauty: 4.5,
+          hairLength: 2,
+          hairAppearance: 4.5,
+          breastSize: 2,
+          hipWidth: 4.5,
+          buttockFullness: 4.5,
+          shoulderChestWidth: 8,
+          fitness: 8,
+          penisSize: 6,
+        },
+        attractionPrefs: {
+          /** Soft village wife vibe — matches Natalie-like build. */
+          preferredHairLength: 5.5,
+          preferredBreastSize: 5.5,
+          preferredHipWidth: 6,
+          preferredButtockFullness: 5.5,
+          preferredShoulderChestWidth: 4.5,
+          preferredFitness: 4.5,
+          preferenceSharpness: 2.1,
+        },
         painTolerance: 7,
         painAppetite: 2,
         whitefeather: false,
@@ -1201,9 +1421,9 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     sex: 'F',
     age: 27,
     height: 64,
-    weight: 124,
+    weight: 138,
     description:
-      "Dorcas's wife. A thoughtful, kind woman with a limp — village hands that know bandage and salve, not steel.",
+      "Dorcas's wife. A thoughtful, kind woman with a limp — village hands that know bandage and salve, not steel. Soft, mature figure; the quiet motherly warmth of a settled home.",
     allegiance: 'player',
     class: 'Civilian',
     level: 1,
@@ -1295,10 +1515,35 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     },
     lewdStats: {
       static: {
-        allure: 5,
+        /** Soft village dress — warm, not provocative. */
+        allure: 5.5,
         libido: 4,
         charisma: 5,
         submissive: true,
+        appearance: {
+          /** Warm mature face — pleasant, not legendary. */
+          faceBeauty: 6.8,
+          hairLength: 5.5,
+          hairAppearance: 6.5,
+          /** Ample / full — soft motherly bust. */
+          breastSize: 7,
+          /** Wide hips — settled, childbearing frame. */
+          hipWidth: 7,
+          buttockFullness: 6.8,
+          shoulderChestWidth: 4.5,
+          /** Soft, untoned — caregiver softness over drill. */
+          fitness: 3.5,
+        },
+        attractionPrefs: {
+          /** Prefers Dorcas-like: short hair, broad, labor-hard. */
+          preferredHairLength: 2.5,
+          preferredBreastSize: 5,
+          preferredHipWidth: 5,
+          preferredButtockFullness: 5,
+          preferredShoulderChestWidth: 7.5,
+          preferredFitness: 7.5,
+          preferenceSharpness: 2.0,
+        },
         painTolerance: 4,
         painAppetite: 1,
         whitefeather: false,
@@ -1536,10 +1781,36 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     },
     lewdStats: {
       static: {
-        allure: 5,
+        /** Plain robes; face doesn't sell the mage. */
+        allure: 4.5,
         libido: 3,
         charisma: 5,
         submissive: false,
+        appearance: {
+          /** Ordinary / plain — tidy, not striking. */
+          faceBeauty: 4.8,
+          hairLength: 3.5,
+          hairAppearance: 5.2,
+          breastSize: 2,
+          hipWidth: 4,
+          buttockFullness: 4,
+          shoulderChestWidth: 5,
+          /**
+           * Slightly fitter than the bookish look suggests —
+           * field travel and drill keep a quiet edge.
+           */
+          fitness: 5.8,
+          penisSize: 5,
+        },
+        attractionPrefs: {
+          preferredHairLength: 6.5,
+          preferredBreastSize: 5.5,
+          preferredHipWidth: 5.5,
+          preferredButtockFullness: 5.5,
+          preferredShoulderChestWidth: 4.5,
+          preferredFitness: 5,
+          preferenceSharpness: 2.3,
+        },
         painTolerance: 4,
         painAppetite: 2,
         whitefeather: false,
@@ -1656,10 +1927,33 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     },
     lewdStats: {
       static: {
-        allure: 6,
+        /** Soft faith robes — serene, flattering without flash. */
+        allure: 6.5,
         libido: 2,
         charisma: 6,
         submissive: true,
+        appearance: {
+          /** Above-average serene face. */
+          faceBeauty: 7.6,
+          hairLength: 6.5,
+          hairAppearance: 7.5,
+          /** Modest — slender scholarly / acolyte frame. */
+          breastSize: 4,
+          hipWidth: 4.5,
+          buttockFullness: 4.5,
+          shoulderChestWidth: 3.5,
+          /** Light scholarly build — gently soft, not labor-hard. */
+          fitness: 4,
+        },
+        attractionPrefs: {
+          preferredHairLength: 4,
+          preferredBreastSize: 5,
+          preferredHipWidth: 5,
+          preferredButtockFullness: 5,
+          preferredShoulderChestWidth: 5.5,
+          preferredFitness: 5.5,
+          preferenceSharpness: 2.2,
+        },
         painTolerance: 3,
         painAppetite: 1,
         whitewing: false,

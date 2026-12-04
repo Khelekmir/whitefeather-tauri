@@ -13,12 +13,22 @@ import type {
   ShortTermRelationshipId,
 } from './data/social/relationships';
 import {
+  alcoholInhibitionBreakdown,
+} from './utils/lewd/bacLewdInhibition';
+import {
   intimacyBudgetFromBond,
   bondFromEdge,
   loverCoaxAffinity01,
   loverCoaxGainFloor,
   resolveMeltBudgetCredit,
 } from './utils/lewd/intimacyBond';
+import { intoxicationStageFromBac } from './utils/social/bloodAlcohol';
+import {
+  effectivePartnerRegard,
+  evaluateProactivePush,
+  liquidCourage01,
+} from './utils/lewd/proactiveGiver';
+import { physicalAttractionBreakdown } from './utils/lewd/physicalAttraction';
 import {
   ensureBidirectional,
   getEdge,
@@ -444,10 +454,15 @@ function LewdLab() {
       ? sexualDesireSoftCap(recipient, proactive, recipientToProactive)
       : 0;
   const meltCredit = resolveMeltBudgetCredit(encounter.climaxCount);
+  const alcoholInhib = recipient
+    ? alcoholInhibitionBreakdown(recipient)
+    : null;
+  const alcoholCredit = alcoholInhib?.credit ?? 0;
   const bondBudget = intimacyBudgetFromBond(
     bond,
     recipientOrientResist,
-    encounter.climaxCount
+    encounter.climaxCount,
+    alcoholCredit
   );
   const mindBand = psychDiscomfortBand(
     encounter.discomfortPsych ?? encounter.discomfort ?? 0
@@ -458,6 +473,24 @@ function LewdLab() {
     encounter.discomfortPsych ?? encounter.discomfort ?? 0,
     encounter.discomfortPhys ?? encounter.discomfort ?? 0
   );
+  const activePushChannels = channels.filter(
+    (c) => (c.remainingSeconds ?? c.durationSeconds ?? 1) > 0
+  );
+  const giverPreview =
+    proactive && recipient && labMode !== 'solo' && activePushChannels.length > 0
+      ? evaluateProactivePush(
+          proactive,
+          recipient,
+          activePushChannels,
+          proactiveEncounter.arousal,
+          relGraph,
+          { climaxCount: encounter.climaxCount }
+        )
+      : null;
+  const physicalAttract =
+    proactive && recipient && labMode !== 'solo'
+      ? physicalAttractionBreakdown(proactive, recipient)
+      : null;
 
   const pushLog = (line: string) => {
     const stamped = `[${new Date().toLocaleTimeString()}] ${line}`;
@@ -615,6 +648,39 @@ function LewdLab() {
     });
     pushLog(`Bond preset “${kind}” applied (${recipient.name}→${proactive.name}).`);
   };
+
+  const applyUnitBac = (
+    who: 'recipient' | 'proactive',
+    bac: number
+  ) => {
+    const BAC = Math.max(0, bac);
+    const stage = intoxicationStageFromBac(BAC);
+    const setter = who === 'recipient' ? setRecipient : setProactive;
+    setter((prev) => {
+      if (!prev) return prev;
+      const d = prev.socialStats.dynamic;
+      return {
+        ...prev,
+        socialStats: {
+          ...prev.socialStats,
+          dynamic: {
+            ...d,
+            BAC,
+            peakBAC: Math.max(d.peakBAC ?? 0, BAC),
+            intoxicationStage: stage,
+          },
+        },
+      };
+    });
+    pushLog(
+      `${who === 'recipient' ? 'Recipient' : 'Proactive'} BAC set to ${BAC.toFixed(3)} (${stage})${
+        who === 'recipient'
+          ? ' — intimacy budget uses inhibition credit.'
+          : ' — liquid courage erodes partnerRegard.'
+      }`
+    );
+  };
+  const applyRecipientBac = (bac: number) => applyUnitBac('recipient', bac);
 
   const updateChannel = (index: number, patch: Partial<LewdChannel>) => {
     setChannels((prev) =>
@@ -843,6 +909,7 @@ function LewdLab() {
     let localRecipient = recipient;
     let localProactive = proactive;
     let localItems = itemsById;
+    let localRelGraph = relGraph;
     let steps = 0;
     const maxSteps = 120;
 
@@ -889,7 +956,7 @@ function LewdLab() {
                   holdSeconds: 1,
                   encounter: localEncounter,
                   proactiveEncounter: localProEncounter,
-                  relationships: relGraph,
+                  relationships: localRelGraph,
                   itemsById: localItems,
                 })
               : null;
@@ -900,6 +967,10 @@ function LewdLab() {
             localRecipient = result.recipientAfterSoil;
             if (result.proactiveAfterSoil) {
               localProactive = result.proactiveAfterSoil;
+            }
+            if (result.relationships) {
+              localRelGraph = result.relationships;
+              setRelGraph(result.relationships);
             }
           }
 
@@ -942,7 +1013,7 @@ function LewdLab() {
               holdSeconds: 1,
               encounter: localProEncounter,
               proactiveEncounter: localEncounter,
-              relationships: relGraph,
+              relationships: localRelGraph,
               itemsById: localItems,
             });
             // Flipped: rx.encounter = original proactive (penetrator receiving clench).
@@ -951,6 +1022,10 @@ function LewdLab() {
             localProactive = rx.recipientAfterSoil;
             if (rx.proactiveAfterSoil) {
               localRecipient = rx.proactiveAfterSoil;
+            }
+            if (rx.relationships) {
+              localRelGraph = rx.relationships;
+              setRelGraph(rx.relationships);
             }
             if (steps === 1 || steps % 5 === 0 || rx.climaxed) {
               const phaseLabel = reactionPhaseQueue[0]?.label;
@@ -1032,6 +1107,8 @@ function LewdLab() {
             pushLog(
               `t+${steps}s: ${result.band.toUpperCase()} · A ${result.encounter.arousal.toFixed(0)} E ${result.encounter.edge.toFixed(0)}${
                 result.lubricationNote ? ` · ${result.lubricationNote}` : ''
+              }${
+                result.desireHeatNote ? ` · ${result.desireHeatNote}` : ''
               }${
                 result.orificeComfortBand
                   ? ` · orifice ${result.orificeComfortBand}`
@@ -1160,6 +1237,7 @@ function LewdLab() {
     let localRecipient = recipient;
     let localProactive = proactive;
     let localItems = itemsById;
+    let localRelGraph = relGraph;
     let steps = 0;
     const maxSteps = 180;
 
@@ -1194,7 +1272,7 @@ function LewdLab() {
             holdSeconds: 1,
             encounter: localEncounter,
             proactiveEncounter: localProEncounter,
-            relationships: relGraph,
+            relationships: localRelGraph,
             itemsById: localItems,
           });
           localEncounter = result.encounter;
@@ -1202,6 +1280,10 @@ function LewdLab() {
           localRecipient = result.recipientAfterSoil;
           if (result.proactiveAfterSoil) {
             localProactive = result.proactiveAfterSoil;
+          }
+          if (result.relationships) {
+            localRelGraph = result.relationships;
+            setRelGraph(result.relationships);
           }
           steps += 1;
           setItemsById({ ...localItems });
@@ -1831,11 +1913,52 @@ function LewdLab() {
             desire {bond.desire} · warmth {bond.warmth} · heat {bond.desireHeat} · budget{' '}
             <strong>{bondBudget.toFixed(0)}</strong>
             {meltCredit > 0 ? ` · melt +${meltCredit.toFixed(0)}` : ''}
+            {alcoholCredit > 0.5
+              ? ` · BAC inhib +${alcoholCredit.toFixed(0)}`
+              : ''}
             {` · coax ${coaxAffinity.toFixed(2)}`}
             {recipientOrientResist > 0.05
               ? ` · resist ${recipientOrientResist.toFixed(2)}`
               : ''}
           </p>
+          {recipient && alcoholInhib ? (
+            <p style={{ margin: '0 0 8px', fontSize: 11, opacity: 0.5 }}>
+              BAC {alcoholInhib.bac.toFixed(3)} · stage{' '}
+              {recipient.socialStats.dynamic.intoxicationStage} · onset{' '}
+              {alcoholInhib.onset.toFixed(3)} · gain {alcoholInhib.gain.toFixed(0)} ·
+              temper ×{alcoholInhib.temperamentMult.toFixed(2)}
+            </p>
+          ) : null}
+          {giverPreview && proactive ? (
+            <p style={{ margin: '0 0 8px', fontSize: 11, opacity: 0.55 }}>
+              Giver push: {giverPreview.pushReadiness} · partner hold{' '}
+              <strong>{giverPreview.partnerHold}</strong> · slack{' '}
+              {giverPreview.partnerSlack >= 0 ? '+' : ''}
+              {giverPreview.partnerSlack.toFixed(0)} (budget{' '}
+              {giverPreview.partnerBudget.toFixed(0)} vs need{' '}
+              {giverPreview.partnerNeed.toFixed(0)}) · regard{' '}
+              {effectivePartnerRegard(proactive).toFixed(1)}
+              {liquidCourage01(proactive) > 0.05
+                ? ` · liquid courage ${liquidCourage01(proactive).toFixed(2)}`
+                : ''}{' '}
+              · will {giverPreview.pushWillingness.toFixed(2)}
+              {physicalAttract
+                ? ` · phys ${physicalAttract.score.toFixed(1)} (face ${(physicalAttract.face01 * 10).toFixed(1)} hair ${(physicalAttract.hair01 * 10).toFixed(1)} body ${(physicalAttract.body01 * 10).toFixed(1)} ht ${(physicalAttract.height01 * 10).toFixed(1)})`
+                : recipient
+                  ? ` · clothing allure ${recipient.lewdStats.static.allure}`
+                  : ''}
+            </p>
+          ) : null}
+          {!giverPreview && physicalAttract ? (
+            <p style={{ margin: '0 0 8px', fontSize: 11, opacity: 0.55 }}>
+              Physical attraction (giver→recv): {physicalAttract.score.toFixed(1)}
+              /10 · face {(physicalAttract.face01 * 10).toFixed(1)} · hair{' '}
+              {(physicalAttract.hair01 * 10).toFixed(1)} · body{' '}
+              {(physicalAttract.body01 * 10).toFixed(1)} · height{' '}
+              {(physicalAttract.height01 * 10).toFixed(1)} · clothing allure{' '}
+              {recipient?.lewdStats.static.allure ?? '—'}
+            </p>
+          ) : null}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
             <button type="button" style={smallBtn} onClick={() => applyBondPreset('cold')}>
               Cold
@@ -1845,6 +1968,32 @@ function LewdLab() {
             </button>
             <button type="button" style={smallBtn} onClick={() => applyBondPreset('lovers')}>
               Lovers
+            </button>
+            <span style={{ opacity: 0.4, fontSize: 11, alignSelf: 'center' }}>· recv BAC</span>
+            <button type="button" style={smallBtn} onClick={() => applyRecipientBac(0)}>
+              Sober
+            </button>
+            <button type="button" style={smallBtn} onClick={() => applyRecipientBac(0.03)}>
+              Buzzed
+            </button>
+            <button type="button" style={smallBtn} onClick={() => applyRecipientBac(0.06)}>
+              Tipsy
+            </button>
+            <button type="button" style={smallBtn} onClick={() => applyRecipientBac(0.1)}>
+              Drunk
+            </button>
+            <button type="button" style={smallBtn} onClick={() => applyRecipientBac(0.18)}>
+              Wasted
+            </button>
+            <span style={{ opacity: 0.4, fontSize: 11, alignSelf: 'center' }}>· giver BAC</span>
+            <button type="button" style={smallBtn} onClick={() => applyUnitBac('proactive', 0)}>
+              Sober
+            </button>
+            <button type="button" style={smallBtn} onClick={() => applyUnitBac('proactive', 0.06)}>
+              Tipsy
+            </button>
+            <button type="button" style={smallBtn} onClick={() => applyUnitBac('proactive', 0.12)}>
+              Drunk
             </button>
           </div>
           {recipientToProactive && recipient && proactive ? (

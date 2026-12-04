@@ -24,6 +24,12 @@ import {
   resolveAttackWeapon,
   weaponWeightOf,
 } from './limbAttack';
+import {
+  scaleRhythmWindow,
+  scaleRangedReleaseWindow,
+  type RhythmWindow,
+} from './attackRhythm';
+import type { RhythmCompetenceBreakdown } from './rhythmCompetence';
 
 const R = () => COMBAT_TUNING.ranged;
 
@@ -32,12 +38,64 @@ function bandT(distanceBand: number): number {
   return (b - 1) / 4;
 }
 
-function skillFactor01(weaponSkill: number): number {
+/** 0 near rank 1, 1 at `accuracySkillPivot`. Shared by accuracy and release-QTE relief. */
+export function rangedWeaponSkillFactor(weaponSkill: number): number {
   const pivot = R().accuracySkillPivot;
   return Math.min(
     1,
     Math.log10(Math.max(1, weaponSkill) + 1) / Math.log10(pivot + 1)
   );
+}
+
+function skillFactor01(weaponSkill: number): number {
+  return rangedWeaponSkillFactor(weaponSkill);
+}
+
+/**
+ * Multiplier on a bow-release QTE's hit and crit bands.
+ * Band 1 → 1. Farther bands shrink the window; bow skill widens it back.
+ */
+export function calcRangedQteBandScale(input: {
+  distanceBand: number;
+  weaponSkill: number;
+}): number {
+  const Q = R().qte;
+  const linear = bandT(input.distanceBand);
+  const exp = Math.max(0.05, Q.distanceExponent);
+  const t = Math.pow(linear, exp);
+  const relief = rangedWeaponSkillFactor(input.weaponSkill) * Q.skillRelief;
+  const pressure = t * (1 - Math.min(1, Math.max(0, relief)));
+  const scale = 1 - pressure * (1 - Q.bandScaleAtMaxRange);
+  return roundToThousandths(
+    Math.max(Q.bandScaleAtMaxRange, Math.min(1, scale))
+  );
+}
+
+/**
+ * Player bow release: melee-style competence window, then distance shrinks
+ * the hit/crit bands. Stance geometry does not resize the release — range does.
+ * Bow rank both raises competence and relieves the distance squeeze.
+ */
+export function bowReleaseRhythmWindow(input: {
+  competence: RhythmCompetenceBreakdown;
+  distanceBand: number;
+  weaponSkill: number;
+}): { window: RhythmWindow; bandScale: number } {
+  const base = scaleRhythmWindow({
+    windowFactor: 1,
+    competence: input.competence.competence,
+    rawCompetence: input.competence.rawCompetence,
+    speedFactor: input.competence.speedFactor,
+    luckFactor: input.competence.luckFactor,
+  });
+  const bandScale = calcRangedQteBandScale({
+    distanceBand: input.distanceBand,
+    weaponSkill: input.weaponSkill,
+  });
+  const window = scaleRangedReleaseWindow(base, bandScale);
+  // Echo the distance squeeze in the QTE chrome (stance factor is unused here).
+  window.windowFactor = bandScale;
+  return { window, bandScale };
 }
 
 /**
