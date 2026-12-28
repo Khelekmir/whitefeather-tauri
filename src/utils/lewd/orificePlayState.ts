@@ -5,6 +5,7 @@
 import type { Unit as DetailedUnit } from '../../types/characters';
 import type { EncounterArousalState } from './encounterArousal';
 import {
+  analPlugSeedDilation01,
   type InsertableSizeClass,
   sizeRank,
 } from './insertableSize';
@@ -101,7 +102,7 @@ export function seedAnalPlug(
   const next = { ...(map ?? {}) };
   const sizeClass = opts?.sizeClass ?? P.analPlugSizeClass;
   next.anal = emptyOrificePlayState({
-    dilation01: opts?.dilation01 ?? P.analPlugSeedDilation01,
+    dilation01: opts?.dilation01 ?? analPlugSeedDilation01(sizeClass),
     lastSizeRank: sizeRank(sizeClass),
     heldInsertable: { sizeClass, itemId: opts?.itemId },
   });
@@ -208,7 +209,9 @@ export function fadeOrificePlayFamily(
   const P = T.orificePlay;
   let dilation01 = state.dilation01;
   const heldFloor = state.heldInsertable
-    ? P.analPlugSeedDilation01 * 0.85
+    ? analPlugSeedDilation01(
+        state.heldInsertable.sizeClass as InsertableSizeClass
+      ) * 0.85
     : 0;
   dilation01 = Math.max(
     heldFloor,

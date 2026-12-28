@@ -28,10 +28,14 @@ export const LEWD_TUNING = {
     encounterArousalWeight: 0.8,
     /** Share of heat01 from standing lust 0–100. */
     lustWeight: 0.2,
-    /** Minimum intensity ranks of climb span at libido scale. */
-    spanFloor: 0.45,
-    /** Added span per (libido/5); lib 5 → +0.4 before temperament. */
-    spanPerLibido: 0.4,
+    /**
+     * Minimum intensity ranks of climb span at libido scale.
+     * ~2× prior (0.45/0.4) — tip-plateau heat rarely hits heat01=1, so climb
+     * needed more voice toward firmer contact in the lived A band.
+     */
+    spanFloor: 0.9,
+    /** Added span per (libido/5); lib 5 → +0.8 before temperament. */
+    spanPerLibido: 0.8,
     /** 1 = linear; >1 = late takeoff (need more heat before craving intensity). */
     warpCurve: 1,
     /** Temperament mult on hotSpan (blended primary/secondary). */
@@ -45,6 +49,43 @@ export const LEWD_TUNING = {
   },
 
   /**
+   * Stim response voice intensity — keyed to measured encounter ranges
+   * (plateau/tip A ~45–56, tip edge from minEdge ~22, ♀ afterglow ~40, ♂ ~22).
+   * Peak must fire near tip without needing A=80+ or dead E≥70.
+   */
+  stimResponse: {
+    /**
+     * intensity01 cutoffs → low / mid / high / peak.
+     * Tuned so tip (~A48+edge) → peak/high, ♀ afterglow ~A40 → high/mid,
+     * ♂ clarity ~A22 → low, early climb → low/mid.
+     */
+    intensityBands: {
+      lowBelow: 0.34,
+      midBelow: 0.44,
+      highBelow: 0.56,
+    },
+    /**
+     * intensity01 = arousal×wa + (act×actGate)×wb when not protesting.
+     * Act gate keeps cold matched acts from reading as peak moans.
+     */
+    intensityBlend: {
+      arousal: 0.7,
+      act: 0.3,
+      /** At A=0 act voice share ×floor; at A=1 ×1. */
+      actArousalFloor: 0.4,
+    },
+    /**
+     * Edge urgency lift into arousal01 for voice (replaces E≥70 gate).
+     * onset≈below minEdge; full≈tip-zone edge so cresting reads peak.
+     */
+    edgeVoiceLift: {
+      onset: 18,
+      full: 42,
+      maxAdd: 0.14,
+    },
+  },
+
+  /**
    * Erogenous ranking from catalog sensitivity.
    * Neck ~4.5 → low rank; lips ~6.5 → modest; clit/glans ~9.5+ → near 1.
    */
@@ -54,10 +95,11 @@ export const LEWD_TUNING = {
     /** Higher = harsher drop-off for mid-sensitivity parts. */
     curvePower: 2.15,
     /**
-     * Even purely psychological play can raise arousal toward this floor.
-     * True erogenous zones raise the soft cap toward 100.
+     * Even purely psychological / non-erogenous play can raise arousal toward
+     * this floor. Kept modest so idle holds plateau below erotic soft-caps;
+     * true erogenous zones still climb toward 100 via rank shaping.
      */
-    arousalPsychFloor: 42,
+    arousalPsychFloor: 30,
     /** Soft-cap shaping: lower = mid zones get a bit more headroom. */
     arousalCapPower: 1.15,
     /** Edge accrual scales with rank^this (neck nearly negligible). */
@@ -82,16 +124,87 @@ export const LEWD_TUNING = {
   /**
    * Psychological charge from preference, lust/interest, social bond, intensity match.
    * Can be high for intimate-but-tame acts (neck kiss) without enabling climax.
+   * Preference scale: 1–10, **5 = neutral** (see preferenceLexicon.ts).
+   * Below 5 → psych debt (signed aversion), not merely a smaller positive.
    */
   psych: {
     /** Scale interest×social×preferenceMatch into 0–1. */
     outputScale: 0.95,
     /** Weight of intensity-match boon inside psych. */
     intensityMatchWeight: 0.35,
-    /** Weight of region preference (liked act/zone). */
+    /**
+     * Weight of region preference when at/above neutral (like leg).
+     * like01 = (pref − 5)/(10 − 5); term = weight × (0.5 + 0.5×like01).
+     */
     preferenceWeight: 0.4,
     /** Weight of lust/interest × social. */
     desireContextWeight: 0.45,
+    /**
+     * Below-neutral aversion. debt01 = (5 − pref)/(5 − 1);
+     * term = −debtWeight × debt01 × intimacyScale.
+     */
+    preferenceDebt: {
+      neutral: 5,
+      /** Pref at/below this is “deep” band (lexicon 1–2). */
+      deepBelow: 2.5,
+      debtWeight: 0.55,
+      /** intimacyScale = floor + (1−floor)×intimacyPsych. */
+      intimacyFloor: 0.55,
+      /**
+       * Flat psych discomfort for a ~defaultHoldSeconds beat when debt fires
+       * (scaled by hold like softUnready fees). × debt01 × intimacyScale.
+       */
+      discomfortFlat: 12,
+      /** Deep dislike (pref ≤ deepBelow) multiplies discomfort. */
+      deepDiscomfortMult: 1.35,
+      /**
+       * Coax forgiveness — softens debt only (not the arousal readiness gate).
+       * Heat/edge + concurrent liked stim stack with soft cap.
+       */
+      forgiveness: {
+        /** Encounter A: little relief while warming; strong near tip plateau. */
+        arousalOnset: 28,
+        arousalFull: 50,
+        /** Edge: tip-zone urgency forgives aversion. */
+        edgeOnset: 16,
+        edgeFull: 36,
+        arousalWeight: 0.55,
+        edgeWeight: 0.45,
+        /** Max debt cut from heat alone (~72%). */
+        heatReliefMax: 0.72,
+        /**
+         * Concurrent liked channel (pref≥5): like01×psych lean × this = relief.
+         * Strong oral on clit can cut ~50%+.
+         */
+        concurrentReliefMax: 0.52,
+        /** Stacked soft cap (heat × concurrent multiplicative). */
+        reliefCap: 0.88,
+      },
+      /**
+       * Long-term coax trust (first slice: anal domain).
+       * Positive episodes raise trust01 → effective preference up to soft cap.
+       * Not a grind-to-10 path.
+       */
+      coaxTrust: {
+        /** Default soft ceiling when part omits preferenceCoaxCap. */
+        defaultCapByDomain: { anal: 5.5 },
+        /** Trust gain on a fully qualified good episode before diminishing. */
+        baseTrustGain: 0.12,
+        /** Remaining headroom mult: gain × (1 − trust01)^this. */
+        diminishExp: 1.15,
+        /** Max one anal trust credit per encounter state. */
+        maxCreditsPerEncounter: 1,
+        /** Bad force/overstep: trust loss + freeze further credits. */
+        badTrustLoss: 0.08,
+        badFreezeCredits: 2,
+        /** Qualify: forgiveness at least this, or effective debt below this. */
+        minForgiveness: 0.35,
+        maxEffectiveDebt: 0.35,
+        minPsychQuality: 0.28,
+        /** Intensity may sit this far above preferredNow and still count gentle. */
+        intensitySlop: 0.75,
+      },
+    },
   },
 
   /**
@@ -100,20 +213,48 @@ export const LEWD_TUNING = {
    * demand more meter than that zone can sustain (e.g. tongue-kiss on mouth).
    */
   arousalGate: {
-    /** Action intimacy at or below this needs no arousal. */
-    softActIntimacy: 4.0,
-    /** Arousal points required per intimacy above softActIntimacy. */
-    arousalPerActIntimacy: 10.5,
-    /** Target-part intimacy above this adds extra readiness need. */
-    targetIntimacyBonusStart: 6.0,
-    /** Higher → genital targets need more warmup before they feel welcome. */
-    arousalPerTargetIntimacy: 8.5,
-    maxRequired: 82,
     /**
-     * If arousal is within this many points below required, allow with heavy penalty
-     * (unready soft); further below → hard block.
+     * SoftCap-fraction readiness (not a 100-cap ladder).
+     * need ≈ softCap × fraction(depth) × bondEase, then clamp to softCap − softSlack.
+     * Tip plateau ~45–56 should clear lover fingerProbe; strangers stay hotter.
+     */
+    /** Action intimacy at or below this → depth act leg 0. */
+    softActIntimacy: 4.0,
+    /** Action intimacy at this → depth act leg 1 (thrust / grind). */
+    deepActIntimacy: 8.6,
+    /** Target intimacy at or below this → depth target leg 0. */
+    targetIntimacyBonusStart: 6.0,
+    /** Target intimacy at this → depth target leg 1. */
+    deepTargetIntimacy: 9.5,
+    /** Blend of act vs target into depth01. */
+    depthActWeight: 0.55,
+    depthTargetWeight: 0.45,
+    /** softCap × this at depth01=0 (above soft floors). */
+    softCapFractionMin: 0.18,
+    /** softCap × this at depth01=1 (deep insert / thrust). */
+    softCapFractionMax: 0.83,
+    /** depth01^this before mapping to fraction (>1 = late takeoff). */
+    depthCurve: 1.05,
+    /** Fallback softCap when sensitivity unknown (psych-led estimate). */
+    fallbackSoftCap: 55,
+    maxRequired: 72,
+    /**
+     * If arousal is within this many points below required → softUnready;
+     * further below → hardUnready.
      */
     softSlack: 10,
+    /** Extra softSlack when action.access is orifice (first insert band). */
+    orificeSoftSlackExtra: 3,
+    /**
+     * Bond ease on needA (permission stays on intimacy budget).
+     * affinity = loverCoaxAffinity01; mult = 1 − easeSpan×affinity, clamped.
+     * Cold ~×0.96; warm ~×0.87; lovers ~×0.79.
+     */
+    bondEase: {
+      easeSpan: 0.24,
+      minMult: 0.76,
+      maxMult: 1.0,
+    },
     /** Psych/physio multiplier when soft-unready. */
     softUnreadyQualityMult: 0.35,
     /**
@@ -124,14 +265,14 @@ export const LEWD_TUNING = {
     /** Flat psych discomfort when hard-blocked attempt still “happens” as violation. */
     hardUnreadyDiscomfort: 20,
     /**
-     * Post-orgasm gate credit (Option 2): meter can drop, but climaxCount /
-     * receptivity keep continued intimacy welcome. Cold start (0 climaxes) = 0.
+     * Post-orgasm gate credit: meter can sit at afterglow while acts stay welcome.
+     * Trimmed once softCap-fraction + bond ease clear first insert without +52.
      */
     afterglow: {
-      creditFirstClimax: 52,
-      creditPerExtraClimax: 10,
-      receptivityCreditPerUnit: 22,
-      creditCap: 72,
+      creditFirstClimax: 24,
+      creditPerExtraClimax: 8,
+      receptivityCreditPerUnit: 14,
+      creditCap: 40,
     },
     /**
      * ♀ testosterone slightly lowers required arousal for acts.
@@ -179,9 +320,32 @@ export const LEWD_TUNING = {
      * Higher = first touches hit harder; later kisses add less toward the cap.
      */
     arousalDiminishPower: 2.05,
-    /** Extra multiplier when arousal is still near zero (novelty / first contact). */
+    /**
+     * Extra multiplier when arousal is still near zero (novelty / first contact).
+     * The *bonus* above 1 is gated by erogenous rank + thirst (see noveltyGate).
+     */
     noveltyBoostMax: 1.28,
     noveltyArousalBelow: 14,
+    /**
+     * Scale novelty *bonus* (not the 1.0 base) by erogenous rank and thirst.
+     * Innocent / low-rank touch keeps only `erogenousFloor` of the bonus unless
+     * lust / Desire / desireHeat restore it (thirsty × innocent contact).
+     */
+    noveltyGate: {
+      /** Fraction of novelty bonus kept at erogenous rank 0. */
+      erogenousFloor: 0.1,
+      /** Erogenous rank at which novelty bonus is fully available. */
+      erogenousFullRank: 0.32,
+      /** How much thirst can restore the missing novelty on low-rank touch (0–1). */
+      thirstRestore: 0.88,
+      lustWeight: 0.45,
+      desireWeight: 0.35,
+      desireHeatWeight: 0.4,
+      /** Lust below this contributes 0 to thirst01. */
+      lustFloor: 35,
+      /** Desire / desireHeat below this contribute 0. */
+      desireFloor: 18,
+    },
 
     /**
      * ♂ arousal / readiness vs shared rates. Edge uses the shared edgeGainPerSec
@@ -396,10 +560,31 @@ export const LEWD_TUNING = {
       rapidClimaxPhysSpike: 16,
     },
 
-    /** Base arousal drop on climax; further climaxes drop less (more wrecked/open). */
-    climaxArousalDrop: 38,
-    climaxArousalDropPerPrior: 6,
-    climaxArousalDropFloor: 14,
+    /**
+     * Sex-keyed post-climax arousal settling (meter, not gate credit).
+     * ♂: sharp drop (“post-ejaculation clarity”) + modest afterglow floor.
+     * ♀: mild dip + high afterglow floor — heat stays in the warm–hot band;
+     *    hypersens window carries the sensory pause, not an A cliff.
+     * Unknown / omitted sex uses male numbers (legacy callers).
+     */
+    climaxArousalBySex: {
+      M: {
+        drop: 38,
+        dropPerPrior: 6,
+        dropFloor: 14,
+        afterglowFloor: 22,
+        afterglowFloorPerPrior: 6,
+        afterglowCap: 55,
+      },
+      F: {
+        drop: 10,
+        dropPerPrior: 2,
+        dropFloor: 4,
+        afterglowFloor: 40,
+        afterglowFloorPerPrior: 5,
+        afterglowCap: 58,
+      },
+    },
     /**
      * Post-climax edge floor — must stay well below climaxTip.minEdge so the
      * next tip requires rebuilding edge (prevents every-second Lab re-tips).
@@ -410,9 +595,6 @@ export const LEWD_TUNING = {
     climaxDiscomfortPhysRelief: 5,
     /** @deprecated split relief — prefer phys/psych */
     climaxDiscomfortRelief: 10,
-    /** After climax, leave a higher arousal floor so they stay heated. */
-    climaxAfterglowFloor: 22,
-    climaxAfterglowFloorPerPrior: 6,
 
     /**
      * Receptivity compounds with climaxes: multiplies psych/physio gains & edge.
@@ -662,6 +844,80 @@ export const LEWD_TUNING = {
       },
       /** Hair length match share vs hairAppearance absolute (within hair term). */
       hairLengthShare: 0.4,
+    },
+    /**
+     * Worn clothing → effective allure / charisma (exposure attenuation + spice).
+     * Desire heat/push multiply physicalAttraction by presentationHeat/PushMult
+     * from effectiveAllure. Charisma is computed for Lab/social; approach wiring later.
+     */
+    clothingPresentation: {
+      /** Soft-cap on total garment spice |Δ| before clamp to 0–10 totals. */
+      spiceSoftCap: 2.8,
+      /** How strongly sheer×cling recovers body allure through cloth. */
+      pierceRecover: 0.85,
+      /** Short-hem skimpy coverage → allure impulse (♀) before bias remix. */
+      shortHemAllure: 0.55,
+      longHemAllure: -0.15,
+      /** Plate / hard armor opaque crush. */
+      plateOpaque: 0.92,
+      /** Presentation mult spans (effectiveAllure 5 → ×1). */
+      presentationHeatHalfSpan: 0.18,
+      presentationPushHalfSpan: 0.12,
+      bias: {
+        dancer: { allure: 0.85, charisma: 0.45 },
+        military: { allure: 0.2, charisma: 0.75 },
+        modest: { allure: -0.45, charisma: 0.2 },
+        fine: { allure: 0.4, charisma: 0.4 },
+        extravagant: { allure: 0.65, charisma: 0.65 },
+        neutral: { allure: 0, charisma: 0 },
+      },
+      /** Extravagant sex lean: ♀ more allure share, ♂ more charisma share. */
+      extravagantFemaleAllureShare: 0.6,
+      extravagantMaleCharismaShare: 0.6,
+    },
+    /**
+     * Exclusive interest: intimate Desire accrual with P cools heat toward
+     * everyone else; guilt toward high-affection recognized commitments.
+     * Skinship-only beats skip both.
+     */
+    exclusiveInterest: {
+      /** Share of accrued heat subtracted from other edges' desireHeat. */
+      coolShare: 0.55,
+      /**
+       * Guilt ST spike at intimacyScale01=1, pairStrength=1, owedStrength=1
+       * (before female mitigators). Raised so mid commitments stay audible
+       * after owedCommitmentStrength01 (<1 for most bonds).
+       */
+      baseGuilt: 45,
+      /** Minimum LT affection to treat an edge as a guilt-eligible commitment. */
+      affectionMin: 55,
+      /** Also need Desire ≥ this, or affection ≥ affectionHigh. */
+      desireFloor: 20,
+      affectionHigh: 70,
+      /** Pair-strength weights for cool/guilt scaling (edge → current partner). */
+      pairDesireShare: 0.5,
+      pairHeatShare: 0.25,
+      pairAffectionShare: 0.25,
+      /**
+       * Owed-commitment strength (edge → person betrayed): Aff/Desire blend.
+       * Applied after the binary commitment gate; mild bonds → smaller guilt.
+       */
+      owedAffectionShare: 0.55,
+      owedDesireShare: 0.45,
+      /** Floor so a just-passing commitment still registers some guilt. */
+      owedStrengthFloor: 0.28,
+      /**
+       * Scales sapphicSideNorm01 → guilt mult relief when partner or owed
+       * other is female (1 = full norm strength).
+       */
+      sapphicNormWeight: 1,
+      /**
+       * @deprecated Doctrine applies via doctrineGuiltRelief only; kept so
+       * old saves/tuning reads do not break.
+       */
+      sapphicDoctrineWeight: 0,
+      /** Doctrine reduces guilt for non vaginal-M-penetrative acts (× doctrine01). */
+      doctrineGuiltRelief: 0.7,
     },
   },
 
@@ -1019,16 +1275,31 @@ export const LEWD_TUNING = {
   /**
    * Proactive (giver) encounter meters + push-willingness soft gates.
    * Deep acts need the initiator warm/interested — not only the recipient.
+   * pushRequiredArousal uses the same softCap-fraction + bondEase path as
+   * recipient `requiredArousalForAct` (deepest channel wins), then willingness
+   * ease + ♂ pushRequiredArousalMult.
    */
   proactive: {
     willingnessDesireWeight: 0.45,
     willingnessArousalWeight: 0.35,
     willingnessLustWeight: 0.25,
-    /** Action intimacy at/below this needs no proactive arousal to push. */
+    /**
+     * @deprecated absolute act curve — push need now from arousalGate softCap-fraction.
+     * Kept so old readers don’t crash.
+     */
     pushSoftActIntimacy: 4.2,
+    /** @deprecated see pushSoftActIntimacy */
     arousalPerActIntimacy: 9.5,
-    pushArousalCap: 78,
-    pushSoftSlack: 12,
+    pushArousalCap: 72,
+    /**
+     * After softCap-fraction need: multiply by
+     * clamp(1.08 − pushWillingness×this, min, max).
+     * High desire/heat still eases “want to push” a little on top of bond ease.
+     */
+    pushWillingnessEase: 0.28,
+    pushWillingnessEaseMin: 0.82,
+    pushWillingnessEaseMax: 1.08,
+    pushSoftSlack: 10,
     softUnreadyQualityMult: 0.4,
     hardUnreadyQualityMult: 0.12,
     /** Recipient-side quality tax when proactive is forcing a cold push. */
@@ -1174,19 +1445,82 @@ export const LEWD_TUNING = {
     vaginalDryThreshold: 0.08,
     /**
      * Soft-cap dilation01 each size class can gently raise toward.
-     * Next class becomes comfortable once dilation reaches the prior cap.
+     * Plug map: S≈thumb · M≈tip · L≈average penis. Imposing > any plug.
      */
     dilationSoftCapBySize: {
       fingertip: 0.28, // tease → ready for 1 finger
-      finger: 0.45, // 1 finger → ready for 2
+      finger: 0.45, // 1 finger → ready for 2 / thumb
       tongue: 0.45,
-      twoFinger: 0.62, // 2 fingers → ready for penis tip
-      threeFinger: 0.72, // 3 fingers (cap) → toward tip/shaft
-      penisTip: 0.82, // tip → ready for deep shaft
-      toyS: 0.82,
-      penis: 1.0, // deep shaft → full
-      toyM: 1.0,
+      twoFinger: 0.58, // 2 fingers / thumb / plug S
+      thumb: 0.58,
+      toyS: 0.58,
+      threeFinger: 0.72, // 3 fingers → toward tip / plug M
+      penisTip: 0.82, // tip / plug M → ready for average shaft
+      toyM: 0.82,
+      penis: 1.0, // average shaft / plug L → full
       toyL: 1.0,
+      penisLarge: 1.0, // soft imposing (still full soft-cap; higher rank)
+      penisImposing: 1.0,
+    },
+    /**
+     * Authored penisSize (0–10) → shaft class thresholds.
+     * No cast small-penis band; tip is a play phase only.
+     */
+    penisSizeBands: {
+      defaultSize: 5.5,
+      /** ≥ this → penisLarge (soft imposing / M+) */
+      largeAt: 6.5,
+      /** ≥ this → penisImposing (Dorcas tier) */
+      imposingAt: 7.75,
+    },
+    /**
+     * Receiver orifice capacity band → openCapacity rank bonus.
+     * Petite needs more dilation for the same insertable; accommodating less.
+     */
+    capacityBandBonus: {
+      petite: -0.65,
+      average: 0,
+      accommodating: 0.55,
+    },
+    /** Gentle stretch phys mult while coaxing open (get-used intensity). */
+    capacityBandStretchMult: {
+      petite: 1.18,
+      average: 1,
+      accommodating: 0.88,
+    },
+    /**
+     * Lived practice XP (session-primary + soft Lab drip).
+     * `encounters` = sessions. Drip fills toward at most 1 session/scene/family;
+     * climax can crystallize that session if drip hasn't yet. Global curve is
+     * logarithmic via practice01 = 1 − exp(−sessions / halfLife).
+     */
+    orificePractice: {
+      /** Sessions at which practice01 ≈ 0.63 (1 − 1/e). ~16 ≈ “significant.” */
+      halfLifeEncounters: 8,
+      capacityBonusAtFull: 0.5,
+      stretchMultAtFull: 0.72,
+      jumpPhysMultAtFull: 0.65,
+      minPracticeSizeRank: 3,
+      /** Accepting seconds of drip toward one session credit. */
+      secondsPerEncounter: 50,
+      /** At most one session credit per orifice family per scene. */
+      maxSessionsPerScene: 1,
+      /** Climax while practiced crystallizes the session if not yet granted. */
+      climaxGrantsEncounter: true,
+    },
+    /**
+     * Giver technique from LewdExperience (oral pitch, etc.) → pleasure mult.
+     * Same session curve as orifice practice.
+     */
+    sexualTechnique: {
+      halfLifeSessions: 8,
+      /** Mult at practice01=0 (novice) and 1 (practiced). */
+      multAtZero: 0.82,
+      multAtFull: 1.18,
+      /** Lab drip seconds toward one technique session (oral, etc.). */
+      secondsPerSession: 40,
+      maxSessionsPerScene: 1,
+      climaxGrantsSession: true,
     },
     /**
      * Approach rate toward soft cap while coaxing / accepting (/sec).
@@ -1221,20 +1555,28 @@ export const LEWD_TUNING = {
     jumpPhysPerSecCap: 11,
     /** Jump quality crush (still allows pleasure to return as distress settles). */
     jumpQualityMult: 0.42,
-    /** Plug seed dilation when Lab/scene starts with held anal plug. */
-    analPlugSeedDilation01: 0.55,
+    /** Fallback plug seed dilation (prefer analPlugSeedBySize). */
+    analPlugSeedDilation01: 0.52,
     analPlugSizeClass: 'toyS' as const,
+    /** Held plug seed dilation by class (S thumb · M tip · L avg shaft). */
+    analPlugSeedBySize: {
+      toyS: 0.52,
+      toyM: 0.72,
+      toyL: 0.9,
+    },
     /**
      * openCapacity ≈ dilation01 mapped through these rank breakpoints.
-     * Ranks: fingertip1 · finger2 · twoFinger3 · threeFinger4 · tip5 · penis7 · toyL9.
+     * Ranks: tip1 · finger2 · thumb/2f/plugS 3 · 3f 4 · tip/plugM 5 ·
+     * avg shaft/plugL 7 · soft imposing 8 · imposing 9.
      */
     capacityAtDilation: [
       { dilation01: 0, rank: 1 },
       { dilation01: 0.28, rank: 2 },
       { dilation01: 0.45, rank: 3 },
-      { dilation01: 0.55, rank: 4 },
-      { dilation01: 0.62, rank: 5 },
+      { dilation01: 0.58, rank: 4 },
+      { dilation01: 0.72, rank: 5 },
       { dilation01: 0.82, rank: 7 },
+      { dilation01: 0.92, rank: 8 },
       { dilation01: 1.0, rank: 9 },
     ],
     /** Probe may be this many ranks over capacity before counting as a jump. */

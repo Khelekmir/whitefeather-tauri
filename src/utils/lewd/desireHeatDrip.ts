@@ -21,6 +21,12 @@ import {
 import { LEWD_TUNING as T } from './lewdTuning';
 import type { ResolvedChannel } from './lewdChannels';
 import { physicalAttractionHeatMult } from './physicalAttraction';
+import {
+  effectiveAllure,
+  presentationHeatMult,
+} from './clothingPresentation';
+import type { Item } from '../../types/items';
+import { applyExclusiveInterestOnAccrual } from '../social/exclusiveInterest';
 
 export type DesireHeatDripTier = 'skinship' | 'charged' | 'genital';
 
@@ -83,8 +89,16 @@ export function applyDesireHeatDripFromLewdBeat(opts: {
   proactive: DetailedUnit;
   resolved: ResolvedChannel[];
   holdSeconds: number;
+  /** Wardrobe for clothing presentation (effective allure). */
+  itemsById?: Record<string, Item>;
+  /** Optional second bank when giver/receiver kits differ. */
+  proactiveItemsById?: Record<string, Item>;
+  /** Cast map for exclusive interest cool/guilt toward third parties. */
+  unitsById?: Record<string, DetailedUnit>;
 }): DesireHeatDripResult {
   const { recipient, proactive, resolved, holdSeconds } = opts;
+  const recipientItems = opts.itemsById;
+  const proactiveItems = opts.proactiveItemsById ?? opts.itemsById;
   let graph = opts.graph;
   const D = T.bond.desireHeatDrip;
 
@@ -144,11 +158,10 @@ export function applyDesireHeatDripFromLewdBeat(opts: {
     0.45 *
       Math.min(1.4, Math.max(0.2, best.channel.intensity / D.intensityRef));
   const orientScale = Math.max(0, 1 - orientEff * D.orientDamp);
-  // Recipient accrues heat toward the proactive — physical attraction.
-  const towardProactiveBeauty = physicalAttractionHeatMult(
-    recipient,
-    proactive
-  );
+  // Recipient accrues heat toward the proactive — physical attraction × presentation.
+  const towardProactiveBeauty =
+    physicalAttractionHeatMult(recipient, proactive) *
+    presentationHeatMult(effectiveAllure(proactive, proactiveItems));
   const raw =
     rateForTier(bestTier) *
     holdSeconds *
@@ -173,11 +186,10 @@ export function applyDesireHeatDripFromLewdBeat(opts: {
     canAccrueSexualDesire(proactive, recipient, mirrorEdge) &&
     sexualDesireSoftCap(proactive, recipient, mirrorEdge) >= D.minSoftCap
   ) {
-    // Mirror: proactive accrues toward recipient — physical attraction.
-    const towardRecipientBeauty = physicalAttractionHeatMult(
-      proactive,
-      recipient
-    );
+    // Mirror: proactive accrues toward recipient — physical attraction × presentation.
+    const towardRecipientBeauty =
+      physicalAttractionHeatMult(proactive, recipient) *
+      presentationHeatMult(effectiveAllure(recipient, recipientItems));
     const mirrorRaw =
       rateForTier(bestTier) *
       holdSeconds *
@@ -197,6 +209,41 @@ export function applyDesireHeatDripFromLewdBeat(opts: {
     const after =
       getEdge(graph, proactive.id, recipient.id)?.shortTerm.desireHeat ?? 0;
     proactiveDelta = after - before;
+  }
+
+  const unitsById = opts.unitsById;
+  if (unitsById && bestTier !== 'skinship') {
+    const channels = willing.map((r) => r.channel);
+    const intimacy01 =
+      bestTier === 'genital' ? 1 : bestTier === 'charged' ? 0.65 : 0;
+    if (recipientDelta > 0.05) {
+      const ex = applyExclusiveInterestOnAccrual({
+        graph,
+        feeler: recipient,
+        partner: proactive,
+        unitsById,
+        accruedHeat: recipientDelta,
+        channels,
+        channelTargetSex: recipient.sex,
+        skinshipOnly: false,
+        intimacyScale01: intimacy01,
+      });
+      graph = ex.graph;
+    }
+    if (proactiveDelta > 0.05) {
+      const ex = applyExclusiveInterestOnAccrual({
+        graph,
+        feeler: proactive,
+        partner: recipient,
+        unitsById,
+        accruedHeat: proactiveDelta,
+        channels,
+        channelTargetSex: recipient.sex,
+        skinshipOnly: false,
+        intimacyScale01: intimacy01,
+      });
+      graph = ex.graph;
+    }
   }
 
   return { graph, recipientDelta, proactiveDelta, tier: bestTier };

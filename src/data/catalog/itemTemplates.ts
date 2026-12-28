@@ -60,6 +60,13 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     material: 'cloth',
     garmentLength: 'tunic',
     sleeveStyle: 'long',
+    presentation: {
+      bias: 'neutral',
+      opacity01: 0.74,
+      cling01: 0.28,
+      wetSheerGain01: 0.34,
+      wetClingGain01: 0.4,
+    },
     maxDurability: 1,
   },
   'leather-belt': {
@@ -217,6 +224,13 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     material: 'cloth',
     garmentLength: 'tunic',
     sleeveStyle: 'long',
+    presentation: {
+      bias: 'fine',
+      opacity01: 0.72,
+      cling01: 0.32,
+      wetSheerGain01: 0.36,
+      wetClingGain01: 0.42,
+    },
     maxDurability: 1,
   },
   'fine-linen-undershirt': {
@@ -227,6 +241,13 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description: 'A soft linen short slip — sleeveless, hem at the seat.',
     material: 'cloth',
     undershirtStyle: 'shortSlip',
+    presentation: {
+      bias: 'neutral',
+      opacity01: 0.62,
+      cling01: 0.38,
+      wetSheerGain01: 0.38,
+      wetClingGain01: 0.4,
+    },
     flags: { sex: 'female' },
     maxDurability: 1,
   },
@@ -287,10 +308,13 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     name: 'Fine Sacaen Tunic',
     itemType: 'armor',
     slot: 'shirt',
-    description: 'A finely made tunic of the plains.',
+    description:
+      'A finely made tunic of the plains — long hem with deep side slits above the hip for riding and high kicks.',
     material: 'cloth',
-    garmentLength: 'tunic',
+    /** Hem hangs long, but slits keep kick freedom (see flags.slitHem). */
+    garmentLength: 'long',
     sleeveStyle: 'short',
+    flags: { sex: 'female', slitHem: true },
     maxDurability: 1,
   },
   'linen-breastcloth': {
@@ -388,6 +412,13 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     material: 'cloth',
     garmentLength: 'long',
     sleeveStyle: 'none',
+    presentation: {
+      bias: 'fine',
+      opacity01: 0.7,
+      cling01: 0.36,
+      wetSheerGain01: 0.32,
+      wetClingGain01: 0.38,
+    },
     maxDurability: 1,
   },
   'cotton-chemise': {
@@ -399,6 +430,13 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
       'A soft, off-white sleeveless slip, transparent in sunlight. Hem falls to the knees.',
     material: 'cloth',
     undershirtStyle: 'slip',
+    presentation: {
+      bias: 'neutral',
+      opacity01: 0.48,
+      cling01: 0.45,
+      wetSheerGain01: 0.42,
+      wetClingGain01: 0.4,
+    },
     flags: { sex: 'female' },
     maxDurability: 1,
   },
@@ -704,8 +742,15 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     description:
       'A dark traveling robe marked with Fang sigils — soft cloth, little protection, easy to cast in.',
     material: 'cloth',
-    garmentLength: 'tunic',
+    garmentLength: 'long',
     sleeveStyle: 'long',
+    presentation: {
+      bias: 'modest',
+      opacity01: 0.88,
+      cling01: 0.1,
+      wetSheerGain01: 0.12,
+      wetClingGain01: 0.15,
+    },
     maxDurability: 1,
   },
 
@@ -776,6 +821,13 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     material: 'cloth',
     garmentLength: 'short',
     sleeveStyle: 'short',
+    presentation: {
+      bias: 'military',
+      opacity01: 0.9,
+      cling01: 0.12,
+      wetSheerGain01: 0.1,
+      wetClingGain01: 0.18,
+    },
     maxDurability: 1,
   },
   'ilian-linen-breastcloth': {
@@ -1137,6 +1189,20 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     slot: 'trinket2',
     description:
       'Herbal salve. Rapidly accelerates natural healing and helps wounds clot.',
+    material: 'cloth',
+    maxDurability: 1,
+  },
+  /**
+   * Cleric / monk travel vial — maps to orificeSlick oilRefined when applied
+   * in combat-lewd prep (anoint vagina / anus).
+   */
+  'anointing-oil': {
+    templateId: 'anointing-oil',
+    name: 'Anointing Oil',
+    itemType: 'consumable',
+    slot: 'trinket2',
+    description:
+      'Small bottle of consecrated oil. Clerics and monks often carry a vial — doubles as a lasting intimate lubricant.',
     material: 'cloth',
     maxDurability: 1,
   },

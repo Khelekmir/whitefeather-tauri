@@ -23,15 +23,21 @@ import { lodgedExternalBleedMult } from './lodgedArrow';
 import { roundToThousandths } from './penalties';
 
 export interface DerivedHealth {
-  /** 0–1 weighted average of part health (wound state only). */
-  vitalityRatio: number;
   /**
-   * vitalityRatio × healthCap × bloodVitalityFactor.
-   * Blood loss mostly hits stamina; only severe+ hemorrhage soft-touches HP.
+   * Remaining HP fraction from wound shock (0–1).
+   * Alias kept as vitalityRatio for older call sites / logs.
+   */
+  vitalityRatio: number;
+  /** Σ shockWeight × damage^exp — load against incapacityBudget. */
+  shockLoad: number;
+  /** 1 − shockLoad / budget, clamped. Same as vitalityRatio. */
+  hpFraction: number;
+  /**
+   * hpFraction × healthCap. Purely from itemized wounds (blood is parallel).
    */
   healthCurrent: number;
   healthCap: number;
-  /** Liters lost (same units as blood volume). */
+  /** Liters lost (same units as blood volume). Informational only here. */
   bloodLossLiters: number;
   /** Sum of effective bleed rates across injured parts (external + internal). */
   totalBleedRate: number;
@@ -72,42 +78,62 @@ export function isExternalBleedPinned(state: BleedState): boolean {
 }
 
 /**
- * Compile pool HP from itemized part *health* (wounds), with a soft blood-vitality factor.
+ * Part damage → shock contribution (convex curve).
+ * Slight chips stay small; ruin approaches full shockWeight.
+ */
+export function partShockContribution(
+  part: BodyPartId,
+  health: number
+): number {
+  const wh = COMBAT_TUNING.woundHp;
+  const w = BODYPART_VITALITY[part].shockWeight;
+  const damage = Math.max(0, Math.min(1, 1 - health));
+  if (damage <= 0 || w <= 0) return 0;
+  const curve = Math.pow(damage, wh.damageExp);
+  return w * curve;
+}
+
+/**
+ * Compile pool HP from itemized part *health* (wound shock budget).
  *
  * part.health and part.bleed stay independent:
- * - Foot at 0 health → tiny vitality hit, but huge mobility/dodge penalty elsewhere.
+ * - Foot at 0 health → tiny shock load, but huge mobility/dodge penalty elsewhere.
  * - Foot at 0 also forces max bleed intensity until dressed/tourniquet.
- * - Liters lost mainly drain stamina effectiveness (see bloodVolume.ts).
+ * - Blood volume is a parallel incap/death track (see bloodVolume.ts) — not mixed into HP.
+ *
+ * `bloodLossLiters` / unused trailing args are kept for call-site compatibility;
+ * they do not affect healthCurrent.
  */
 export function deriveHealthFromItemized(
   itemizedHealth: ItemizedHealth,
   healthCap: number,
   bloodLossLiters = 0,
-  bloodVitalityFactor = 1
+  _bloodVitalityFactorIgnored = 1
 ): DerivedHealth {
-  let weighted = 0;
-  let totalWeight = 0;
+  void _bloodVitalityFactorIgnored;
+  const wh = COMBAT_TUNING.woundHp;
+  const budget = Math.max(1e-6, wh.incapacityBudget);
 
+  let shockLoad = 0;
   for (const part of BODY_PARTS) {
-    const w = BODYPART_VITALITY[part].vitalityWeight;
     const h = itemizedHealth[part]?.health ?? 1;
-    weighted += Math.max(0, Math.min(1, h)) * w;
-    totalWeight += w;
+    shockLoad += partShockContribution(part, h);
   }
+  shockLoad = roundToThousandths(shockLoad);
 
-  const vitalityRatio = totalWeight > 0 ? weighted / totalWeight : 1;
-  const fromParts = vitalityRatio * healthCap;
+  const hpFraction = roundToThousandths(
+    Math.max(0, Math.min(1, 1 - shockLoad / budget))
+  );
   const healthCurrent = roundToThousandths(
-    Math.max(
-      0,
-      Math.min(healthCap, fromParts * Math.max(0.5, Math.min(1, bloodVitalityFactor)))
-    )
+    Math.max(0, Math.min(healthCap, hpFraction * healthCap))
   );
 
   const bleed = summarizeBleed(itemizedHealth);
 
   return {
-    vitalityRatio: roundToThousandths(vitalityRatio),
+    vitalityRatio: hpFraction,
+    shockLoad,
+    hpFraction,
     healthCurrent,
     healthCap,
     bloodLossLiters: Math.max(0, bloodLossLiters),

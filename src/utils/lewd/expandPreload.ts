@@ -2,6 +2,7 @@ import {
   getLewdPreload,
   type LewdPreloadDef,
   type LewdPreloadPhase,
+  type LewdPreloadPosition,
 } from '../../data/lewd/lewdPreloads';
 import { LEWD_TUNING } from './lewdTuning';
 import type { LewdChannel } from './lewdChannels';
@@ -18,6 +19,8 @@ export interface ExpandedPreload {
   variantLabel: string;
   phases: ExpandedPreloadPhase[];
   totalSeconds: number;
+  /** Authored posture / arrangement when the preload declares one. */
+  position?: LewdPreloadPosition;
 }
 
 function clampIntensity(n: number): number {
@@ -78,5 +81,6 @@ export function expandPreloadDef(
     variantLabel: variant.label,
     phases,
     totalSeconds,
+    ...(def.position ? { position: def.position } : {}),
   };
 }

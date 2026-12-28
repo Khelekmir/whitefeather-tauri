@@ -415,6 +415,7 @@ function clothRegionToSkin(region: ClothSoilRegion): SkinDripRegion | null {
 function skinRunChain(posture: EncounterPosture): SkinDripRegion[] {
   if (posture === 'seated' || posture === 'lying') return ['crotch', 'seat'];
   if (posture === 'sideLying') return ['crotch', 'seat', 'thighInner'];
+  if (posture === 'kneeling') return ['crotch', 'thighInner']; // on knees, not chair seat
   if (posture === 'handsKnees') return ['crotch', 'thighInner']; // knees on a surface
   return ['crotch', 'thighInner', 'calf']; // standing | mounted
 }
@@ -545,7 +546,7 @@ function regionChainForLayer(
     }
     return posture === 'sideLying' ? ['seat', 'innerThigh'] : ['seat'];
   }
-  // standing | handsKnees | mounted
+  // standing | kneeling | handsKnees | mounted
   if (item.slot === 'underwear') return ['crotch'];
   if (!hugs) return ['hem'];
   return ['crotch', 'innerThigh'];

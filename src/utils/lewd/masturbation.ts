@@ -38,6 +38,7 @@ import {
   type ResolvedChannel,
 } from './lewdChannels';
 import { LEWD_TUNING as T } from './lewdTuning';
+import { preferencePsychContribution } from './preferencePsych';
 import { nudgeStandingLust } from './lustDrive';
 import {
   computePrecumVolume01,
@@ -243,18 +244,25 @@ function soloChannelQualities(
     : 0;
 
   const P = T.psych;
-  const prefNorm = Math.max(0, Math.min(1, r.preference / 10));
+  const intimacyPsych = Math.max(0.15, Math.min(1, r.action.intimacy / 9));
+  const prefPsych = preferencePsychContribution(
+    r.preference,
+    intimacyPsych,
+    r.preferenceDebtForgiveness01
+  );
   const interest = Math.max(0.2, (lust || 40) / 50);
   const context = Math.max(0, Math.min(1, interest));
   const psychRaw =
-    P.preferenceWeight * prefNorm +
+    prefPsych.term +
     P.intensityMatchWeight * r.stimulation.intensityMatch +
     P.desireContextWeight * context;
-  const intimacyPsych = Math.max(0.15, Math.min(1, r.action.intimacy / 9));
   // Solo partnered-style ref: no partner bond multiplier (self-touch is allowed).
-  let partneredPsychRef = Math.min(
-    1.25,
-    psychRaw * P.outputScale * (0.55 + 0.45 * intimacyPsych)
+  let partneredPsychRef = Math.max(
+    0,
+    Math.min(
+      1.25,
+      psychRaw * P.outputScale * (0.55 + 0.45 * intimacyPsych)
+    )
   );
   let physio = basePhysio;
   const warmUpMult =
@@ -312,6 +320,7 @@ export function resolveMasturbationBeat(
     {
       climaxCount: encounter.climaxCount,
       receptivity: encounter.receptivity,
+      edge: encounter.edge,
     },
     itemsById
   );

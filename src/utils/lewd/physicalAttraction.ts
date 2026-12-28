@@ -1,10 +1,12 @@
 /**
  * Perceived physical attraction: face/hair absolute beauty + preference-matched
- * body traits + gendered height bands. Clothing `allure` is separate (later).
+ * body traits + per-character (or fallback gendered) height. Clothing `allure`
+ * is separate (later).
  */
 
 import type {
   AttractionPrefs,
+  GenderedBodyPrefs,
   PhysicalAppearance,
   Unit as DetailedUnit,
 } from '../../types/characters';
@@ -26,8 +28,17 @@ function appearanceOf(unit: DetailedUnit): PhysicalAppearance {
   return createDefaultPhysicalAppearance(unit.lewdStats.static.appearance);
 }
 
-function prefsOf(unit: DetailedUnit): AttractionPrefs {
+function prefsRoot(unit: DetailedUnit): AttractionPrefs {
   return createDefaultAttractionPrefs(unit.lewdStats.static.attractionPrefs);
+}
+
+/** Prefs the observer applies when scoring a target of the given sex. */
+export function prefsToward(
+  observer: DetailedUnit,
+  targetSex: 'M' | 'F'
+): GenderedBodyPrefs {
+  const root = prefsRoot(observer);
+  return targetSex === 'F' ? root.towardFemale : root.towardMale;
 }
 
 /** 1 at value===preferred; falls off with sharpness (higher = pickier). */
@@ -42,37 +53,37 @@ export function preferenceMatch01(
 }
 
 /**
- * Height band: F prefers M ≥ +idealDelta; M prefers F ≤ −idealDelta.
- * Returns 0–1 match.
+ * Height match 0–1.
+ * Prefer authored `preferredHeightIn` on the gendered prefs; else fall back to
+ * F→M +idealDelta / M→F −idealDelta / same-sex similar height.
  */
 export function heightMatch01(
   observer: DetailedUnit,
   target: DetailedUnit
 ): number {
   const P = T.bond.physicalAttraction;
-  const delta = target.height - observer.height; // target relative to observer
+  const prefs = prefsToward(observer, target.sex);
   const band = Math.max(1, P.heightBandIn);
-  const ideal = P.idealHeightDeltaIn;
 
-  let signedIdeal: number;
-  if (observer.sex === 'F' && target.sex === 'M') {
-    signedIdeal = ideal; // want taller target
+  let idealHeight: number;
+  if (prefs.preferredHeightIn != null && Number.isFinite(prefs.preferredHeightIn)) {
+    idealHeight = prefs.preferredHeightIn;
+  } else if (observer.sex === 'F' && target.sex === 'M') {
+    idealHeight = observer.height + P.idealHeightDeltaIn;
   } else if (observer.sex === 'M' && target.sex === 'F') {
-    signedIdeal = -ideal; // want shorter target
+    idealHeight = observer.height - P.idealHeightDeltaIn;
   } else {
-    // Same-sex: mild preference for similar height (within band of 0).
-    signedIdeal = 0;
+    idealHeight = observer.height;
   }
 
-  const err = Math.abs(delta - signedIdeal);
-  // Full credit within ~half band of ideal; floor so mismatch never zeros the term.
+  const err = Math.abs(target.height - idealHeight);
   const raw = clamp01(1 - err / (band * 1.6));
   return P.heightMatchFloor + (1 - P.heightMatchFloor) * raw;
 }
 
 function femaleBodyMatch01(
   app: PhysicalAppearance,
-  prefs: AttractionPrefs
+  prefs: GenderedBodyPrefs
 ): number {
   const W = T.bond.physicalAttraction.femaleBodyTraitWeights;
   const sharp = prefs.preferenceSharpness ?? 2.2;
@@ -93,7 +104,7 @@ function femaleBodyMatch01(
 
 function maleBodyMatch01(
   app: PhysicalAppearance,
-  prefs: AttractionPrefs
+  prefs: GenderedBodyPrefs
 ): number {
   const W = T.bond.physicalAttraction.maleBodyTraitWeights;
   const sharp = prefs.preferenceSharpness ?? 2.2;
@@ -126,7 +137,7 @@ export function physicalAttractionBreakdown(
   target: DetailedUnit
 ): PhysicalAttractionBreakdown {
   const app = appearanceOf(target);
-  const prefs = prefsOf(observer);
+  const prefs = prefsToward(observer, target.sex);
   const P = T.bond.physicalAttraction;
   const weights =
     observer.sex === 'F' ? P.observerWeights.F : P.observerWeights.M;

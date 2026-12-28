@@ -8,12 +8,14 @@ import {
   orientationResistance01,
   type RelationshipGraph,
 } from '../social/relationshipState';
+import { requiredArousalForAct } from './arousalGate';
 import { alcoholInhibitionBudgetCredit } from './bacLewdInhibition';
 import { erogenousRank } from './erogenous';
 import {
   bondFromEdge,
   effectiveOrientationResistance,
   intimacyBudgetFromBond,
+  loverCoaxAffinity01,
 } from './intimacyBond';
 import {
   attentionLimbForActorPart,
@@ -22,6 +24,11 @@ import {
 import { getLewdAction, getLewdBit } from './lewdCatalogAccess';
 import { LEWD_TUNING as T } from './lewdTuning';
 import { physicalAttractionPushMult } from './physicalAttraction';
+import {
+  effectiveAllure,
+  presentationPushMult,
+} from './clothingPresentation';
+import type { Item } from '../../types/items';
 
 export type PartnerHoldKind = 'ok' | 'soft' | 'hard';
 
@@ -44,6 +51,8 @@ export interface ProactiveGiverStim {
 
 export interface ProactivePushOpts {
   climaxCount?: number;
+  /** Recipient wardrobe for clothing presentation (effective allure). */
+  itemsById?: Record<string, Item>;
 }
 
 type BodilyActorKind = 'mouth' | 'breast' | 'genital' | null;
@@ -300,7 +309,9 @@ export function evaluateProactivePush(
     : null;
   const bond = bondFromEdge(edge);
   const lust = Math.max(0.15, (proactive.lewdStats.dynamic.lust || 30) / 60);
-  const beautyMult = physicalAttractionPushMult(proactive, recipient);
+  const beautyMult =
+    physicalAttractionPushMult(proactive, recipient) *
+    presentationPushMult(effectiveAllure(recipient, opts?.itemsById));
   const desireCtx = Math.max(
     0.08,
     ((bond.desire / 100) * 0.55 +
@@ -313,13 +324,26 @@ export function evaluateProactivePush(
   let psych = 0;
   let physio = 0;
   let ero = 0;
-  let maxActIntimacy = 0;
+  let pushRequiredArousal = 0;
   const P = T.proactive;
+  const bondEase01 = loverCoaxAffinity01(bond);
 
   for (const ch of channels) {
     const action = getLewdAction(ch.actionId);
     if (!action) continue;
-    maxActIntimacy = Math.max(maxActIntimacy, action.intimacy);
+
+    const targetBit = getLewdBit(recipient.sex, ch.targetPart);
+    if (targetBit) {
+      pushRequiredArousal = Math.max(
+        pushRequiredArousal,
+        requiredArousalForAct(
+          action.intimacy,
+          targetBit.intimacy,
+          targetBit.sensitivity,
+          { bondEase01 }
+        )
+      );
+    }
 
     const actorBit = getLewdBit(proactive.sex, ch.actorPart);
     const partRow = proactive.lewdStats.itemizedLewd[ch.actorPart];
@@ -392,14 +416,17 @@ export function evaluateProactivePush(
     selfWillingness * (selfishBlend + (1 - selfishBlend) * receptivity)
   );
 
-  // Deeper acts need more proactive heat / interest before they "want" to push.
-  // ♂ escalate readiness sooner (mental readiness outruns shared push curve).
-  let pushRequiredArousal = Math.min(
+  // SoftCap-fraction need (same as recipient gate) + willingness ease + ♂ mult.
+  const willEase = Math.max(
+    P.pushWillingnessEaseMin,
+    Math.min(
+      P.pushWillingnessEaseMax,
+      1.08 - pushWillingness * P.pushWillingnessEase
+    )
+  );
+  pushRequiredArousal = Math.min(
     P.pushArousalCap,
-    Math.max(
-      0,
-      (maxActIntimacy - P.pushSoftActIntimacy) * P.arousalPerActIntimacy
-    ) * (1.15 - pushWillingness * 0.4)
+    Math.max(0, pushRequiredArousal * willEase)
   );
   if (proactive.sex === 'M') {
     pushRequiredArousal *= T.encounter.male.pushRequiredArousalMult;

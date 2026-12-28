@@ -1,0 +1,382 @@
+/**
+ * Sexual appetite helpers — ideal-encounter desire by agency role.
+ * Combat-lewd aggressor/victim labels map onto asDominant / asSubmissive at use time.
+ */
+import type {
+  Sex,
+  SexualAppetiteId,
+  SexualAppetiteRole,
+  SexualAppetites,
+  SexualAppetiteScore,
+  Unit,
+} from '../../types/characters';
+import type {
+  CombatLewdFinishSiteId,
+  CombatLewdPendingIntent,
+  CombatLewdPenetrateModeId,
+} from '../../data/combat/combatLewdActions';
+import { sexualAppetitesForCastId } from '../../data/lewd/castSexualAppetites';
+
+export function finishSiteToAppetiteId(
+  site: CombatLewdFinishSiteId
+): SexualAppetiteId {
+  switch (site) {
+    case 'vaginal':
+      return 'finishVaginal';
+    case 'anal':
+      return 'finishAnal';
+    case 'oral':
+      return 'finishOral';
+    case 'breasts':
+      return 'finishBreasts';
+    case 'face':
+      return 'finishFace';
+    case 'body':
+      return 'finishBody';
+  }
+}
+
+export type { SexualAppetiteId };
+
+/** Peak penetrative appetite → preferred escalate mode for NPC aggressors. */
+export function preferPenetrateModeFromAppetites(
+  unit: Pick<Unit, 'id' | 'sex' | 'lewdStats'>,
+  victimSex: Sex
+): CombatLewdPenetrateModeId {
+  const aggressorSex: Sex = unit.sex === 'F' ? 'F' : 'M';
+  type Cand = { mode: CombatLewdPenetrateModeId; id: SexualAppetiteId };
+  const cands: Cand[] = [];
+  if (aggressorSex === 'M' && victimSex === 'F') {
+    cands.push(
+      { mode: 'vaginal', id: 'vaginal' },
+      { mode: 'anal', id: 'anal' },
+      { mode: 'digitalVaginal', id: 'digitalVaginal' },
+      { mode: 'oralGive', id: 'cunnilingusGive' }
+    );
+  } else if (aggressorSex === 'F' && victimSex === 'M') {
+    cands.push(
+      { mode: 'sheathe', id: 'sheathe' },
+      { mode: 'oralTake', id: 'fellatioGive' },
+      { mode: 'digitalAnal', id: 'digitalAnal' }
+    );
+  } else if (aggressorSex === 'F' && victimSex === 'F') {
+    cands.push(
+      { mode: 'digitalVaginal', id: 'digitalVaginal' },
+      { mode: 'oralGive', id: 'cunnilingusGive' },
+      { mode: 'digitalAnal', id: 'digitalAnal' }
+    );
+  } else {
+    cands.push(
+      { mode: 'anal', id: 'anal' },
+      { mode: 'digitalAnal', id: 'digitalAnal' }
+    );
+  }
+
+  let best = cands[0]!;
+  let bestScore = -1;
+  for (const c of cands) {
+    if (!appetiteApplicable(unit, 'asDominant', c.id, victimSex)) continue;
+    const s = appetiteScore(unit, 'asDominant', c.id);
+    if (s > bestScore) {
+      bestScore = s;
+      best = c;
+    }
+  }
+  return best.mode;
+}
+
+export const SEXUAL_APPETITE_NEUTRAL: SexualAppetiteScore = 5;
+
+/** Resolve authored appetites from unit static or cast table. */
+export function resolveSexualAppetites(
+  unit: Pick<Unit, 'id' | 'lewdStats'>
+): SexualAppetites | undefined {
+  return (
+    unit.lewdStats.static.sexualAppetites ?? sexualAppetitesForCastId(unit.id)
+  );
+}
+
+/** 0–10; omitted keys → 5. */
+export function appetiteScore(
+  unit: Pick<Unit, 'id' | 'lewdStats'>,
+  role: SexualAppetiteRole,
+  id: SexualAppetiteId
+): SexualAppetiteScore {
+  const apps = resolveSexualAppetites(unit);
+  const raw = apps?.[role]?.[id];
+  if (raw == null || Number.isNaN(raw)) return SEXUAL_APPETITE_NEUTRAL;
+  return Math.max(0, Math.min(10, raw));
+}
+
+/**
+ * Anatomical / design gates (orientation checked separately when partner known).
+ * Men do not give fellatio; men do not receive cunnilingus; women do not receive fellatio.
+ */
+export function appetiteAnatomicallyApplicable(
+  actorSex: Sex,
+  id: SexualAppetiteId,
+  role?: SexualAppetiteRole
+): boolean {
+  if (actorSex === 'M') {
+    if (id === 'fellatioGive' || id === 'cunnilingusReceive') return false;
+    // Men do not lead sheathe; yielding to her mount is fine.
+    if (id === 'sheathe' && role === 'asDominant') return false;
+  }
+  if (actorSex === 'F') {
+    if (id === 'fellatioReceive') return false;
+  }
+  return true;
+}
+
+/** Orientation gate for acts that imply a partner sex. */
+export function appetiteOrientationOk(
+  unit: Pick<Unit, 'sex' | 'lewdStats'>,
+  id: SexualAppetiteId,
+  partnerSex: Sex | undefined
+): boolean {
+  if (!partnerSex) return true;
+  const s = unit.lewdStats.static;
+  const likesF =
+    s.attractedToGirls || s.whitewing || s.whitefeather || s.sapphicSideNorm01 > 0;
+  const likesM = s.attractedToBoys;
+
+  // Soft: only hard-block clear genital-target mismatches by orientation.
+  if (
+    (id === 'cunnilingusGive' || id === 'cunnilingusReceive') &&
+    partnerSex === 'F' &&
+    !likesF
+  ) {
+    return false;
+  }
+  if (
+    (id === 'fellatioGive' || id === 'fellatioReceive') &&
+    partnerSex === 'M' &&
+    !likesM
+  ) {
+    return false;
+  }
+  if (id === 'vaginal' && unit.sex === 'M' && partnerSex === 'F' && !likesF) {
+    return false;
+  }
+  if (id === 'vaginal' && unit.sex === 'F' && partnerSex === 'M' && !likesM) {
+    return false;
+  }
+  return true;
+}
+
+export function appetiteApplicable(
+  unit: Pick<Unit, 'id' | 'sex' | 'lewdStats'>,
+  role: SexualAppetiteRole,
+  id: SexualAppetiteId,
+  partnerSex?: Sex
+): boolean {
+  if (!appetiteAnatomicallyApplicable(unit.sex, id, role)) return false;
+  return appetiteOrientationOk(unit, id, partnerSex);
+}
+
+/**
+ * Map 0–10 desire → weight multiplier for RNG act picks.
+ * 5 → ×1; 9 → ~×1.6; 2 → ~×0.35; 0 → ~×0.15; 10 → ~×1.8
+ */
+export function mapDesireToWeight(score: SexualAppetiteScore): number {
+  const s = Math.max(0, Math.min(10, score));
+  if (s === 5) return 1;
+  if (s > 5) return 1 + ((s - 5) / 5) * 0.8;
+  return 0.15 + (s / 5) * 0.85;
+}
+
+/** Inverse-ish mult for resist when appetite is high (less resist) or low (more resist). */
+export function mapDesireToResistWeight(score: SexualAppetiteScore): number {
+  const desireW = mapDesireToWeight(score);
+  // High desire → lower resist weight; low desire → higher resist.
+  return 1 / Math.max(0.25, desireW);
+}
+
+/**
+ * Map a combat-lewd pending intent to the aggressor's dominant appetite key
+ * (what they are choosing to do).
+ */
+export function aggressorIntentToAppetiteId(
+  intent: CombatLewdPendingIntent,
+  aggressorSex: Sex,
+  victimSex: Sex
+): SexualAppetiteId | null {
+  switch (intent.family) {
+    case 'hit':
+      return 'impact';
+    case 'strip':
+      return 'strip';
+    case 'touch': {
+      const a = intent.actionId;
+      if (a === 'caressBreast' || a === 'squeezeBreast') return 'breastPlay';
+      if (a === 'lickNipple' || a === 'suckNipple') return 'nippleOralGive';
+      if (a === 'rubMons' || a === 'palmMons') return 'monsPlay';
+      if (
+        a === 'squeezeButtock' ||
+        a === 'gropeButt' ||
+        a === 'spankButt'
+      ) {
+        return 'buttockPlay';
+      }
+      if (a === 'kissLips' || a === 'kissNeck' || a === 'kiss') return 'kiss';
+      if (
+        a === 'gripThroatSoft' ||
+        a === 'throatHold' ||
+        a === 'gripThroat'
+      ) {
+        return 'throatControl';
+      }
+      if (a === 'mammaryIntercourse') return 'mammary';
+      if (a === 'intercrural') return 'intercrural';
+      if (a === 'forcedHandjob') return 'manual';
+      if (a === 'biteShoulderSoft') return 'impact';
+      // pinWrist / foot tease: no dedicated appetite — leave unscaled.
+      return null;
+    }
+    case 'prep':
+      return intent.prepKind === 'lick' ? 'prepLick' : 'prepLick';
+    case 'penetrate':
+      return penetrateModeToGiverAppetite(intent.mode, aggressorSex, victimSex);
+    case 'finish':
+      return finishSiteToAppetiteId(intent.site);
+    case 'bringOver':
+      // Thin pass — no dedicated appetite yet; unscaled.
+      return null;
+    case 'selfFinish':
+      return null;
+    case 'shift':
+      return null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Map pending intent to the victim's submissive participation key
+ * (what is being done to/through them under aggressor lead).
+ */
+export function victimIntentToAppetiteId(
+  intent: CombatLewdPendingIntent,
+  aggressorSex: Sex,
+  victimSex: Sex
+): SexualAppetiteId | null {
+  switch (intent.family) {
+    case 'hit':
+      return 'impact';
+    case 'strip':
+      return 'strip';
+    case 'touch': {
+      const a = intent.actionId;
+      if (a === 'caressBreast' || a === 'squeezeBreast') return 'breastPlay';
+      if (a === 'lickNipple' || a === 'suckNipple') return 'nippleOralReceive';
+      if (a === 'rubMons' || a === 'palmMons') return 'monsPlay';
+      if (
+        a === 'squeezeButtock' ||
+        a === 'gropeButt' ||
+        a === 'spankButt'
+      ) {
+        return 'buttockPlay';
+      }
+      if (a === 'kissLips' || a === 'kissNeck' || a === 'kiss') return 'kiss';
+      if (
+        a === 'gripThroatSoft' ||
+        a === 'throatHold' ||
+        a === 'gripThroat'
+      ) {
+        return 'throatControl';
+      }
+      if (a === 'mammaryIntercourse') return 'mammary';
+      if (a === 'intercrural') return 'intercrural';
+      if (a === 'forcedHandjob') return 'manual';
+      if (a === 'biteShoulderSoft') return 'impact';
+      return null;
+    }
+    case 'prep':
+      // Being licked as prep ≈ receive oral on that orifice region.
+      if (intent.prepKind === 'lick') {
+        if (victimSex === 'F') return 'cunnilingusReceive';
+        return 'fellatioReceive';
+      }
+      return 'prepLick';
+    case 'penetrate':
+      return penetrateModeToVictimAppetite(intent.mode, aggressorSex, victimSex);
+    case 'finish':
+      // Being finished on/in under their lead.
+      return finishSiteToAppetiteId(intent.site);
+    case 'bringOver':
+      return null;
+    case 'selfFinish':
+      return null;
+    case 'shift':
+      return null;
+    default:
+      return null;
+  }
+}
+
+function penetrateModeToGiverAppetite(
+  mode: string,
+  aggressorSex: Sex,
+  victimSex: Sex
+): SexualAppetiteId | null {
+  switch (mode) {
+    case 'vaginal':
+      return 'vaginal';
+    case 'anal':
+      return 'anal';
+    case 'sheathe':
+      return 'sheathe';
+    case 'digitalVaginal':
+      return 'digitalVaginal';
+    case 'digitalAnal':
+      return 'digitalAnal';
+    case 'oralGive':
+      // Aggressor mouth on victim genitals.
+      if (victimSex === 'F') return 'cunnilingusGive';
+      if (victimSex === 'M') return 'fellatioGive';
+      return null;
+    case 'oralTake':
+      // Aggressor takes victim orally (typically ♀ takes ♂).
+      if (victimSex === 'M') return 'fellatioGive';
+      if (victimSex === 'F') return 'cunnilingusGive';
+      return null;
+    default:
+      void aggressorSex;
+      return null;
+  }
+}
+
+function penetrateModeToVictimAppetite(
+  mode: string,
+  aggressorSex: Sex,
+  victimSex: Sex
+): SexualAppetiteId | null {
+  switch (mode) {
+    case 'vaginal':
+      return 'vaginal';
+    case 'anal':
+      return 'anal';
+    case 'sheathe':
+      // Victim is male being mounted.
+      return 'sheathe';
+    case 'digitalVaginal':
+      return 'digitalVaginal';
+    case 'digitalAnal':
+      return 'digitalAnal';
+    case 'oralGive':
+      // Aggressor mouth on victim → victim receives oral.
+      if (victimSex === 'F') return 'cunnilingusReceive';
+      if (victimSex === 'M') return 'fellatioReceive';
+      return null;
+    case 'oralTake':
+      // Aggressor takes victim's penis → victim receives fellatio.
+      // If framing is victim mouth on aggressor, that would be fellatioGive on victim —
+      // combat oralTake is aggressor taking victim orally (aggressor is giver).
+      if (victimSex === 'M') return 'fellatioReceive';
+      if (victimSex === 'F') return 'cunnilingusReceive';
+      return null;
+    default:
+      void aggressorSex;
+      return null;
+  }
+}

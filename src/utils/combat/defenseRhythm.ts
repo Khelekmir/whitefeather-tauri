@@ -7,7 +7,11 @@ import {
   evaluateStanceMatchupFromSkills,
   type StanceMatchupResult,
 } from './calcStanceMatchup';
-import { rhythmSpinDegrees, type RhythmWindow } from './attackRhythm';
+import {
+  baseDurationMsFromAttackPeriod,
+  rhythmSpinDegrees,
+  type RhythmWindow,
+} from './attackRhythm';
 import { calcBloodCombatPenalties, getBloodStatus } from './bloodVolume';
 import { calcPerformanceFromItemized } from './performanceFromItemized';
 import { calcRhythmCompetence } from './rhythmCompetence';
@@ -96,6 +100,11 @@ export interface ScaleDefenseRhythmInput {
   itemsById: Record<string, Item>;
   attacker: DetailedUnit;
   attackerItemsById: Record<string, Item>;
+  /**
+   * Incoming swing’s attack period P (seconds). Defense collapse base is
+   * derived from this; competence / cover / avoidance still scale it.
+   */
+  attackPeriodSeconds?: number;
 }
 
 /**
@@ -149,7 +158,13 @@ export function scaleDefenseRhythmWindow(
     { itemsById: input.itemsById }
   );
 
-  let durationMs: number = Math.round(tun.durationMs / skillHaste);
+  const periodSec = input.attackPeriodSeconds;
+  const qtePeriod = COMBAT_TUNING.encounter.qteFromPeriod;
+  const baseDurationMs =
+    periodSec != null && periodSec > 0
+      ? baseDurationMsFromAttackPeriod(periodSec)
+      : tun.durationMs;
+  let durationMs: number = Math.round(baseDurationMs / skillHaste);
   let critBand: number = tun.critBand * competenceBandScale;
   let hitBand: number = tun.hitBand * competenceBandScale;
 
@@ -220,8 +235,15 @@ export function scaleDefenseRhythmWindow(
   hitBand *= feelScale.bandMult;
   durationMs = Math.round(durationMs * feelScale.durationMult);
 
+  if (periodSec != null && periodSec > 0) {
+    durationMs = Math.max(
+      baseDurationMs * qtePeriod.relativeMultMin,
+      Math.min(baseDurationMs * qtePeriod.relativeMultMax, durationMs)
+    );
+  }
+
   const window: RhythmWindow = {
-    durationMs: Math.max(350, durationMs),
+    durationMs: Math.max(qtePeriod.absoluteFloorMs, durationMs),
     startScale: tun.startScale,
     endScale: tun.endScale,
     critBand: Math.max(0.015, critBand),
@@ -249,6 +271,8 @@ export interface ScaleBlockRhythmInput {
   priorAttempt?: BlockPriorAttempt;
   /** Attacker aim zone — legs shrink the window. */
   aim: AttackTargetKey;
+  /** Incoming swing period P (seconds) → block collapse base. */
+  attackPeriodSeconds?: number;
 }
 
 export interface ScaleBlockRhythmResult {
@@ -351,13 +375,22 @@ export function scaleBlockRhythmWindow(
   );
 
   const ease = Math.max(0.35, tun.playerEase);
-  const durationMs = Math.round(
-    (tun.durationMs *
-      durationFromChance *
-      ease *
-      stanceDurationMult) /
+  const periodSec = input.attackPeriodSeconds;
+  const qtePeriod = COMBAT_TUNING.encounter.qteFromPeriod;
+  const baseDurationMs =
+    periodSec != null && periodSec > 0
+      ? baseDurationMsFromAttackPeriod(periodSec)
+      : tun.durationMs;
+  let durationMs = Math.round(
+    (baseDurationMs * durationFromChance * ease * stanceDurationMult) /
       skillHaste
   );
+  if (periodSec != null && periodSec > 0) {
+    durationMs = Math.max(
+      baseDurationMs * qtePeriod.relativeMultMin,
+      Math.min(baseDurationMs * qtePeriod.relativeMultMax, durationMs)
+    );
+  }
   const critBand =
     tun.critBand *
     bandFromChance *
@@ -372,7 +405,7 @@ export function scaleBlockRhythmWindow(
     stanceBandMult;
 
   const window: RhythmWindow = {
-    durationMs: Math.max(320, durationMs),
+    durationMs: Math.max(qtePeriod.absoluteFloorMs, durationMs),
     startScale: tun.startScale,
     endScale: tun.endScale,
     critBand: Math.max(0.012, critBand),

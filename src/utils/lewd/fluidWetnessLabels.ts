@@ -282,7 +282,11 @@ export function bareThighRangeFromRegions(
   scores: { thighInner: number; calf: number },
   posture: string
 ): BareSkinRange {
-  const allowCalf = posture !== 'handsKnees' && posture !== 'seated' && posture !== 'lying';
+  const allowCalf =
+    posture !== 'handsKnees' &&
+    posture !== 'kneeling' &&
+    posture !== 'seated' &&
+    posture !== 'lying';
   if (allowCalf && scores.calf >= 4) return 'downTheCalf';
   if (scores.thighInner >= 40) return 'bottomOfTheThigh';
   if (scores.thighInner >= 16) return 'partwayDownTheThigh';

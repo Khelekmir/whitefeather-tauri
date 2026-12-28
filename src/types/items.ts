@@ -232,9 +232,44 @@ export type FluidSoilByRegion = Partial<
   Record<ClothSoilRegion, Partial<FluidSoilBag>>
 >;
 
+/**
+ * How a garment remaps presentation impulse into allure vs charisma.
+ * - dancer: stage spice (allure-heavy for ♀)
+ * - military: presence/authority (charisma-weighted; short hem still reveals)
+ * - fine: ♀ allure only, ♂ charisma only (well-made, not necessarily formal)
+ * - extravagant: both sexes both stats; ♂ lean charisma, ♀ lean allure
+ * - modest: dampens reveal; slight respectability
+ * - neutral: from coverage / sheer / cling only
+ */
+export type PresentationBias =
+  | 'neutral'
+  | 'dancer'
+  | 'military'
+  | 'modest'
+  | 'fine'
+  | 'extravagant';
+
+/**
+ * Authored presentation knobs on a garment template.
+ * Cling is standalone (can cling dry); wetness may raise cling and sheer separately.
+ */
+export interface GarmentPresentation {
+  bias?: PresentationBias;
+  /** Dry opacity 0 = sheer, 1 = opaque. */
+  opacity01?: number;
+  /** Extra sheerness as envWet01 → 1. */
+  wetSheerGain01?: number;
+  /** Dry cling 0–1 (form-reveal through cloth). */
+  cling01?: number;
+  /** Extra cling as envWet01 → 1. */
+  wetClingGain01?: number;
+}
+
 export interface LewdBonus {
   bonus: {
+    /** Flat allure override added after derived presentation. */
     allure: number;
+    /** Flat charisma override added after derived presentation. */
     charisma: number;
     libido: number;
     dominance: number;
@@ -268,6 +303,11 @@ export interface ItemFlags {
   erotic?: boolean;
   visible?: boolean;
   sex?: 'male' | 'female' | 'any';
+  /**
+   * Long hem with deep side slits (e.g. Sacaean riding skirt) — does not
+   * restrict kick/knee height the way a closed robe/dress does.
+   */
+  slitHem?: boolean;
 }
 
 export const EMPTY_COMBAT_BONUS: CombatBonus = {
@@ -359,6 +399,13 @@ export interface ItemTemplate {
    */
   cloakSize?: import('../data/world/cloakRainCoverage').CloakSize;
 
+  /**
+   * Soft / lewd presentation (allure & charisma). Optional — defaults derive from
+   * material, garmentLength, and undershirt/underwear style when omitted.
+   * `lewdBonus.bonus.allure|charisma` remain a flat authored override on top.
+   */
+  presentation?: GarmentPresentation;
+
   combatBonus?: CombatBonus;
   lewdBonus?: LewdBonus;
   flags?: ItemFlags;
@@ -436,6 +483,8 @@ export interface GarmentFitState {
   displace?: Partial<Record<BodyPartId, number>>;
   macros?: {
     hemRaised?: boolean;
+    /** Pants / panties pulled down the hips — cloth still worn. */
+    pulledDown?: boolean;
     crotchAside?: boolean;
     cupsDown?: boolean;
     unfastened?: boolean;

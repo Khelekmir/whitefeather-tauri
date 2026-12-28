@@ -10,6 +10,7 @@
 import type { UnitEmotionId } from '../../data/social/emotionCatalog';
 import { getSocialTaskTemplate } from '../../data/social/socialLabScaffold';
 import type { Unit as DetailedUnit } from '../../types/characters';
+import type { Item } from '../../types/items';
 import type { RelationshipGraph } from './relationshipState';
 import { evaluateSocialBondGate } from './socialBondGate';
 import { resolveBeatEffects } from './resolveBeatEffects';
@@ -32,6 +33,11 @@ export interface PlanSocialTaskInput {
   qualityByUnitId?: Record<string, number>;
   /** Waive outclassed self-hit when partners react with pride. */
   prideInPartner?: boolean;
+  /** Wardrobes for clothing presentation on desireHeat (optional). */
+  primaryItemsById?: Record<string, Item>;
+  partnerItemsById?: Record<string, Item>;
+  /** Cast map for exclusive interest cool/guilt. */
+  unitsById?: Record<string, DetailedUnit>;
 }
 
 export interface PlanSocialTaskResult {
@@ -173,6 +179,9 @@ export function planSocialTask(input: PlanSocialTaskInput): PlanSocialTaskResult
     relationships: input.relationships,
     qualityByUnitId: input.qualityByUnitId,
     prideInPartner: input.prideInPartner,
+    primaryItemsById: input.primaryItemsById,
+    partnerItemsById: input.partnerItemsById,
+    unitsById: input.unitsById,
   });
 
   if (!formula.ok) {

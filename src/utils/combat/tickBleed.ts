@@ -10,13 +10,12 @@ import {
 import { COMBAT_TUNING } from './combatTuning';
 import {
   calcPartBleedRate,
-  deriveHealthFromItemized,
   getExternalBleedIntensity,
   getInternalBleedIntensity,
   isExternalBleedPinned,
 } from './deriveHealthPool';
 import { roundToThousandths } from './penalties';
-import type { FighterState } from './resolveBasicAttack';
+import type { Item } from '../../types/items';
 import {
   applyNaturalHealing,
   clotRatePerMinute,
@@ -25,6 +24,16 @@ import {
 import { fadeAllBruises, bruiseFlavor } from './bruise';
 import { aggravateLodgedArrows } from './lodgedArrow';
 import { formatBodyPartLabel } from '../../types/characters';
+import {
+  formatIncapacitationCause,
+  syncCombatIncapacitation,
+} from './syncCombatIncapacitation';
+
+/** Fighter bank for bleed ticks (avoids importing resolveBasicAttack). */
+export type BleedTickFighter = {
+  unit: DetailedUnit;
+  itemsById: Record<string, Item>;
+};
 
 export interface BleedTickResult {
   log: string[];
@@ -35,7 +44,7 @@ export interface BleedTickResult {
   totalBleedRate: number;
   /** Cloth/armor blood soil deposited this tick. */
   soilEntries: BleedSoilEntry[];
-  fighter: FighterState;
+  fighter: BleedTickFighter;
 }
 
 /**
@@ -47,12 +56,15 @@ export interface BleedTickResult {
  * - Soils covering armor/clothing from active bleeds (innermost layer first).
  * - Clots (reduces part.bleed) over time — faster when dressed / vulnerary;
  *   ruined undressed parts stay at max bleed.
+ *
+ * Also used for the short post-hit acute bleed tick (`applyAcuteBleedTick` /
+ * `COMBAT_TUNING.acuteBleedTickMinutes`) so volume can inch without Pass.
  */
 export function tickBleed(
-  fighterIn: FighterState,
+  fighterIn: BleedTickFighter,
   minutes: number
 ): BleedTickResult {
-  const fighter: FighterState = {
+  const fighter: BleedTickFighter = {
     unit: structuredClone(fighterIn.unit) as DetailedUnit,
     itemsById: structuredClone(fighterIn.itemsById),
   };
@@ -145,13 +157,7 @@ export function tickBleed(
 
   const blood = getBloodStatus(fighter.unit);
   const bloodPen = calcBloodCombatPenalties(blood.remainingFraction);
-  const derived = deriveHealthFromItemized(
-    itemized,
-    base.health,
-    base.bloodLoss,
-    bloodPen.vitality
-  );
-  base.healthCurrent = derived.healthCurrent;
+  const sync = syncCombatIncapacitation(fighter.unit);
 
   log.push(
     `${fighter.unit.name}: ${dt} min — bleed rate ${totalRate.toFixed(2)} → lost +${bloodLossDelta.toFixed(3)} L (total ${base.bloodLoss.toFixed(3)} / ${blood.volumeLiters.toFixed(2)} L), stamina −${staminaDelta}.`
@@ -194,25 +200,43 @@ export function tickBleed(
   const collapseAt = COMBAT_TUNING.bloodStamina.collapseLostFraction;
   const deathAt = COMBAT_TUNING.bloodStamina.deathLostFraction;
 
-  // Death (~50% lost) — exsanguination.
+  // Death (~50% lost) — exsanguination. Wound HP bar is separate; force empty for UI.
   if (blood.lostFraction >= deathAt) {
     base.staminaCurrent = 0;
     base.healthCurrent = 0;
+    fighter.unit.combatStats.incapacitated = true;
     log.push(
       `${fighter.unit.name} dies from blood loss (${(blood.lostFraction * 100).toFixed(0)}% lost · ${blood.lossClass}).`
     );
   } else if (blood.lostFraction >= collapseAt) {
-    // Collapse / faint (~40% lost) — stamina gone; still a soft margin to death.
+    // Collapse / faint (~40% lost) — stamina gone + incapacitated; soft margin to death.
     if (base.staminaCurrent > 0) {
       base.staminaCurrent = 0;
       log.push(
         `${fighter.unit.name} collapses from blood loss — stamina depleted (${(blood.lostFraction * 100).toFixed(0)}% lost · ${blood.lossClass}).`
       );
     }
+    if (sync.becameIncapacitated && sync.cause === 'bloodCollapse') {
+      log.push(
+        `${fighter.unit.name} is incapacitated — ${formatIncapacitationCause('bloodCollapse')}.`
+      );
+    } else if (!fighter.unit.combatStats.incapacitated) {
+      // sync already ran before death check; re-assert collapse gate
+      fighter.unit.combatStats.incapacitated = true;
+      log.push(
+        `${fighter.unit.name} is incapacitated — ${formatIncapacitationCause('bloodCollapse')}.`
+      );
+    }
+  } else if (sync.becameIncapacitated && sync.cause) {
+    log.push(
+      `${fighter.unit.name} is incapacitated — ${formatIncapacitationCause(sync.cause)}.`
+    );
+  } else if (sync.recovered) {
+    log.push(`${fighter.unit.name} is no longer incapacitated.`);
   }
 
   log.push(
-    `Blood remaining ${(blood.remainingFraction * 100).toFixed(0)}% (${blood.lossClass}) · stamina factor ${bloodPen.stamina.toFixed(2)} · HP ${derived.healthCurrent.toFixed(1)}/${base.health}.`
+    `Blood remaining ${(blood.remainingFraction * 100).toFixed(0)}% (${blood.lossClass}) · stamina factor ${bloodPen.stamina.toFixed(2)} · wound HP ${sync.healthCurrent.toFixed(1)}/${base.health} (shock ${sync.shockLoad.toFixed(1)}).`
   );
   if (soil.soiledNames.length > 0) {
     const byName = new Map<string, number>();
@@ -224,8 +248,8 @@ export function tickBleed(
       .join(', ');
     log.push(`Bleed soaks into cloth: ${bits}.`);
   }
-  if (derived.totalBleedRate > 0) {
-    log.push(`Remaining bleed rate after clotting: ${derived.totalBleedRate.toFixed(2)}.`);
+  if (totalRate > 0) {
+    log.push(`Remaining bleed rate after clotting: ${totalRate.toFixed(2)}.`);
   } else {
     log.push('Bleeding has stopped.');
   }
@@ -235,7 +259,7 @@ export function tickBleed(
     minutes: dt,
     bloodLossDelta,
     staminaDelta,
-    totalBleedRate: derived.totalBleedRate,
+    totalBleedRate: totalRate,
     soilEntries: soil.entries,
     fighter,
   };

@@ -79,6 +79,8 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         /** Tactician — swift analysis, still growing judgment / confidence. */
         intelligence: 14,
         wisdom: 9,
+        /** Moderately high — can kick to her own head height. */
+        flexibility: 15,
         healthCurrent: 21,
         staminaCurrent: 52,
       },
@@ -96,6 +98,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverLow',
       preferredStrike: 'strikeLow',
+      fightingStyleId: 'undisciplined',
     },
     socialStats: {
       static: {
@@ -141,23 +144,38 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         charisma: 5,
         submissive: true,
         appearance: {
-          faceBeauty: 7.2,
-          hairLength: 6.5,
+          faceBeauty: 6.2,
+          hairLength: 5.5,
           hairAppearance: 7,
-          breastSize: 6,
-          hipWidth: 5.5,
+          breastSize: 4.6,
+          hipWidth: 6,
           buttockFullness: 5.5,
           shoulderChestWidth: 4,
           fitness: 5.5,
         },
         attractionPrefs: {
-          preferredHairLength: 5,
-          preferredBreastSize: 5.5,
-          preferredHipWidth: 5.5,
-          preferredButtockFullness: 5.5,
-          preferredShoulderChestWidth: 6.5,
-          preferredFitness: 6,
+          /** Headcanon: lines up with Sain (gameplay not forced). */
+          towardMale: {
+            preferredHairLength: 3,
+            preferredBreastSize: 5,
+            preferredHipWidth: 5,
+            preferredButtockFullness: 5,
+            preferredShoulderChestWidth: 6.5,
+            preferredFitness: 7,
+            preferredHeightIn: 70,
+            preferenceSharpness: 2.1,
+          },
+          towardFemale: {
+            preferredHairLength: 5.5,
+            preferredBreastSize: 5,
+            preferredHipWidth: 5.5,
+            preferredButtockFullness: 5.5,
+            preferredShoulderChestWidth: 4,
+            preferredFitness: 5.5,
+            preferredHeightIn: 66,
+          },
         },
+        orificeCapacity: { vaginal: 'average', anal: 'average' },
         /** Eager when safe; wary of rough — low appetite, mid tolerance. */
         painTolerance: 4,
         painAppetite: 2,
@@ -169,6 +187,9 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         whitefeather: false,
         attractedToBoys: true,
         attractedToGirls: false,
+        /** Little exposure to “sapphic on the side”; modest Elimine folk belief. */
+        sapphicSideNorm01: 0.08,
+        elimiteSexDoctrine01: 0.22,
         ovulationCycleLength: 26,
         /** Eager / anxious heat — elevated E+T, softer P. */
         hormoneSwing: { estrogen: 1.12, testosterone: 1.18, progesterone: 0.88 },
@@ -246,6 +267,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeHigh',
+      fightingStyleId: 'caelinKnight',
     },
     socialStats: {
       static: {
@@ -298,16 +320,20 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           buttockFullness: 4,
           shoulderChestWidth: 6.5,
           fitness: 7,
-          penisSize: 6,
+          /** Soft imposing — Amberyl squeeze vs Kent×Lyn. */
+          penisSize: 7,
         },
         attractionPrefs: {
-          preferredHairLength: 7,
-          preferredBreastSize: 7,
-          preferredHipWidth: 6.5,
-          preferredButtockFullness: 6.5,
-          preferredShoulderChestWidth: 5,
-          preferredFitness: 5.5,
-          preferenceSharpness: 2.0,
+          towardFemale: {
+            preferredHairLength: 7,
+            preferredBreastSize: 7,
+            preferredHipWidth: 6.5,
+            preferredButtockFullness: 6.5,
+            preferredShoulderChestWidth: 5,
+            preferredFitness: 5.5,
+            preferredHeightIn: 66,
+            preferenceSharpness: 2.0,
+          },
         },
         painTolerance: 6,
         painAppetite: 5,
@@ -316,6 +342,21 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         alcoholInhibitionGain: 7,
         /** Flirt-forward — overshoots further before hard hold. */
         partnerRegard: 3.5,
+        /**
+         * Practiced flirt — solid penisPitch, some digital; not Dorcas-tier marriage hours.
+         */
+        experience: {
+          penisPitch: {
+            first: 'experienced',
+            partners: { flirt_history: 12 },
+            encounters: 12,
+          },
+          fingerPitch: {
+            first: 'experienced',
+            partners: { flirt_history: 8 },
+            encounters: 8,
+          },
+        },
         whitefeather: false,
         attractedToBoys: false,
         attractedToGirls: true,
@@ -358,6 +399,8 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         /** Plains lord — sharp instincts; justice-driven wisdom over scholarship. */
         intelligence: 9,
         wisdom: 11,
+        /** Quite high — can kick a little above her own head. */
+        flexibility: 17,
         healthCurrent: 22,
         staminaCurrent: 53,
       },
@@ -376,6 +419,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeHigh',
+      fightingStyleId: 'lorcaBlade',
     },
     socialStats: {
       static: {
@@ -431,14 +475,30 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           fitness: 7.5,
         },
         attractionPrefs: {
-          preferredHairLength: 4,
-          preferredBreastSize: 5,
-          preferredHipWidth: 5,
-          preferredButtockFullness: 5,
-          preferredShoulderChestWidth: 7,
-          preferredFitness: 7.5,
-          preferenceSharpness: 2.4,
+          /** Headcanon: Kent (gameplay not forced). */
+          towardMale: {
+            preferredHairLength: 2.5,
+            preferredBreastSize: 5,
+            preferredHipWidth: 5,
+            preferredButtockFullness: 5,
+            preferredShoulderChestWidth: 7,
+            preferredFitness: 7.5,
+            preferredHeightIn: 70,
+            preferenceSharpness: 2.4,
+          },
+          /** Headcanon sapphic: Florina (diminutive after retune). */
+          towardFemale: {
+            preferredHairLength: 7.5,
+            preferredBreastSize: 3.2,
+            preferredHipWidth: 3.8,
+            preferredButtockFullness: 3.8,
+            preferredShoulderChestWidth: 3,
+            preferredFitness: 5.5,
+            preferredHeightIn: 60,
+            preferenceSharpness: 2.4,
+          },
         },
+        orificeCapacity: { vaginal: 'average', anal: 'average' },
         /** Earnest; modest appetite for rough. */
         painTolerance: 5,
         painAppetite: 2,
@@ -449,6 +509,9 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         whitefeather: false,
         attractedToBoys: true,
         attractedToGirls: false,
+        /** Room to rise via Whitefeather awareness / sect persuasion. */
+        sapphicSideNorm01: 0.06,
+        elimiteSexDoctrine01: 0.12,
         ovulationCycleLength: 28,
         /** Reserved warrior — muted E/T peaks, mild P up. */
         hormoneSwing: { estrogen: 0.88, testosterone: 0.85, progesterone: 1.05 },
@@ -519,6 +582,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverHigh',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'caelinKnight',
     },
     socialStats: {
       static: {
@@ -560,6 +624,8 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       static: {
         allure: 5,
         libido: 4,
+        /** Heat climbs preferred intensity a bit harder than libido alone. */
+        intensityArousalGain: 1.3,
         charisma: 4,
         submissive: false,
         appearance: {
@@ -574,13 +640,16 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           penisSize: 5.5,
         },
         attractionPrefs: {
-          preferredHairLength: 6.5,
-          preferredBreastSize: 5.5,
-          preferredHipWidth: 5.5,
-          preferredButtockFullness: 5.5,
-          preferredShoulderChestWidth: 5,
-          preferredFitness: 6.5,
-          preferenceSharpness: 2.3,
+          towardFemale: {
+            preferredHairLength: 6.5,
+            preferredBreastSize: 5.5,
+            preferredHipWidth: 5.5,
+            preferredButtockFullness: 5.5,
+            preferredShoulderChestWidth: 5,
+            preferredFitness: 6.5,
+            preferredHeightIn: 66,
+            preferenceSharpness: 2.3,
+          },
         },
         painTolerance: 5,
         painAppetite: 2,
@@ -607,7 +676,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     sex: 'F',
     age: 20,
     height: 65,
-    weight: 126,
+    weight: 116,
     description: 'A cleric in service to House Ostia. Headstrong and bold.',
     allegiance: 'player',
     class: 'Cleric',
@@ -650,6 +719,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'hopeless',
     },
     socialStats: {
       static: {
@@ -697,20 +767,40 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           faceBeauty: 7.5,
           hairLength: 6,
           hairAppearance: 7.5,
-          breastSize: 6.5,
-          hipWidth: 6,
-          buttockFullness: 6,
-          shoulderChestWidth: 4,
-          fitness: 5,
+          /** Slender frame — modest bust, slim hips. */
+          breastSize: 4.2,
+          hipWidth: 4.3,
+          buttockFullness: 4.2,
+          shoulderChestWidth: 3.5,
+          fitness: 4.8,
         },
         attractionPrefs: {
-          preferredHairLength: 5,
-          preferredBreastSize: 6,
-          preferredHipWidth: 6,
-          preferredButtockFullness: 6,
-          preferredShoulderChestWidth: 7,
-          preferredFitness: 6,
+          /**
+           * Narcissistic presentation: prefers bodies like her own.
+           * towardMale maps what she can (hair/fit/height); shoulder mid-solid.
+           */
+          towardFemale: {
+            preferredHairLength: 6,
+            preferredBreastSize: 4.2,
+            preferredHipWidth: 4.3,
+            preferredButtockFullness: 4.2,
+            preferredShoulderChestWidth: 3.5,
+            preferredFitness: 4.8,
+            preferredHeightIn: 65,
+            preferenceSharpness: 2.3,
+          },
+          towardMale: {
+            preferredHairLength: 6,
+            preferredBreastSize: 5,
+            preferredHipWidth: 5,
+            preferredButtockFullness: 5,
+            preferredShoulderChestWidth: 5.5,
+            preferredFitness: 4.8,
+            preferredHeightIn: 69,
+            preferenceSharpness: 2.3,
+          },
         },
+        orificeCapacity: { vaginal: 'average', anal: 'average' },
         /** Bold / performative — higher appetite for sting. */
         painTolerance: 6,
         painAppetite: 7,
@@ -718,6 +808,9 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         whitefeather: false,
         attractedToBoys: true,
         attractedToGirls: false,
+        /** Clerical — mostly convinced only PIV “counts”; sapphic side still foreign. */
+        sapphicSideNorm01: 0.12,
+        elimiteSexDoctrine01: 0.88,
         ovulationCycleLength: 24,
         /** Ordinary E, low T, high P — sharper luteal cool-down. */
         hormoneSwing: { estrogen: 1.02, testosterone: 0.86, progesterone: 1.16 },
@@ -737,9 +830,9 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     name: 'Florina',
     sex: 'F',
     age: 18,
-    height: 62,
-    weight: 105,
-    description: "A pegasus knight earning her title. A friend of Lyn's.",
+    height: 60,
+    weight: 96,
+    description: "A pegasus knight earning her title. A friend of Lyn's. Diminutive even among the flyers.",
     allegiance: 'player',
     class: 'Pegasus Knight',
     level: 1,
@@ -762,6 +855,8 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         /** Shy flyer — competent learner; gentle people-sense over books. */
         intelligence: 8,
         wisdom: 10,
+        /** Enough for a shoulder-height kick on equal-height foes. */
+        flexibility: 11,
         healthCurrent: 22,
         staminaCurrent: 47,
       },
@@ -784,6 +879,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'ilianLancer',
     },
     socialStats: {
       static: {
@@ -838,20 +934,59 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           faceBeauty: 7.8,
           hairLength: 7.5,
           hairAppearance: 8,
-          breastSize: 4.5,
-          hipWidth: 5,
-          buttockFullness: 5,
-          shoulderChestWidth: 3.5,
-          fitness: 6,
+          /** Smallest cast frame — slight/modest everything. */
+          breastSize: 3.2,
+          hipWidth: 3.8,
+          buttockFullness: 3.8,
+          shoulderChestWidth: 3,
+          fitness: 5.5,
         },
         attractionPrefs: {
-          preferredHairLength: 7,
-          preferredBreastSize: 5,
-          preferredHipWidth: 5.5,
-          preferredButtockFullness: 5.5,
-          preferredShoulderChestWidth: 6,
-          preferredFitness: 5.5,
-          preferenceSharpness: 2.0,
+          /** Lyn informs her taste in women — match Lyn's stats + height. */
+          towardFemale: {
+            preferredHairLength: 8,
+            preferredBreastSize: 5.5,
+            preferredHipWidth: 5.5,
+            preferredButtockFullness: 5.5,
+            preferredShoulderChestWidth: 4.5,
+            preferredFitness: 7.5,
+            preferredHeightIn: 67,
+            preferenceSharpness: 2.0,
+          },
+          /** Canon Hector option — imposing, tall, labor-strong. */
+          towardMale: {
+            preferredHairLength: 2.5,
+            preferredBreastSize: 5,
+            preferredHipWidth: 5,
+            preferredButtockFullness: 5,
+            preferredShoulderChestWidth: 8.5,
+            preferredFitness: 8.5,
+            preferredHeightIn: 76,
+            preferenceSharpness: 2.0,
+          },
+        },
+        /** Diminutive frame — both orifices petite. */
+        orificeCapacity: { vaginal: 'petite', anal: 'petite' },
+        /**
+         * Whitewing sapphic practice — significant cunnilingus (~2× half-life);
+         * fingerPitch from digital play (clit/labia subsumed — no separate manualPitch).
+         */
+        experience: {
+          oralPitchFemale: {
+            first: 'experienced',
+            partners: { whitewing_circle: 16 },
+            encounters: 16,
+          },
+          oralReceiveFemale: {
+            first: 'experienced',
+            partners: { whitewing_circle: 10 },
+            encounters: 10,
+          },
+          fingerPitch: {
+            first: 'experienced',
+            partners: { whitewing_circle: 12 },
+            encounters: 12,
+          },
         },
         painTolerance: 3,
         painAppetite: 2,
@@ -862,8 +997,13 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         partnerRegard: 7.5,
         whitewing: true,
         whitefeather: false,
+        /** SoftCap can open toward men (Hector path); native appetite is sapphic. */
         attractedToBoys: false,
         attractedToGirls: true,
+        /** Whitewing circle — sapphic-on-the-side is normal; low Elimine doctrine. */
+        /** Many Whitewings / Whitefeathers — sapphic side-love deeply normalized. */
+        sapphicSideNorm01: 0.92,
+        elimiteSexDoctrine01: 0.05,
         ovulationCycleLength: 25,
         /** High E, low T+P — warm receptivity, soft urge, milder luteal damp. */
         hormoneSwing: { estrogen: 1.18, testosterone: 0.88, progesterone: 0.86 },
@@ -929,6 +1069,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'pheraeArcher',
     },
     socialStats: {
       static: {
@@ -990,13 +1131,16 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           penisSize: 5.5,
         },
         attractionPrefs: {
-          preferredHairLength: 6.5,
-          preferredBreastSize: 5.5,
-          preferredHipWidth: 5.5,
-          preferredButtockFullness: 5.5,
-          preferredShoulderChestWidth: 5,
-          preferredFitness: 5.5,
-          preferenceSharpness: 2.0,
+          towardFemale: {
+            preferredHairLength: 6.5,
+            preferredBreastSize: 5.5,
+            preferredHipWidth: 5.5,
+            preferredButtockFullness: 5.5,
+            preferredShoulderChestWidth: 5,
+            preferredFitness: 5.5,
+            preferredHeightIn: 65,
+            preferenceSharpness: 2.0,
+          },
         },
         painTolerance: 5,
         painAppetite: 3,
@@ -1063,6 +1207,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'pheraeArcher',
     },
     socialStats: {
       static: {
@@ -1123,13 +1268,26 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           fitness: 5.5,
         },
         attractionPrefs: {
-          preferredHairLength: 5.5,
-          preferredBreastSize: 5.5,
-          preferredHipWidth: 6,
-          preferredButtockFullness: 6,
-          preferredShoulderChestWidth: 7,
-          preferredFitness: 6.5,
+          towardMale: {
+            preferredHairLength: 5.5,
+            preferredBreastSize: 5,
+            preferredHipWidth: 5,
+            preferredButtockFullness: 5,
+            preferredShoulderChestWidth: 7,
+            preferredFitness: 6.5,
+            preferredHeightIn: 70,
+          },
+          towardFemale: {
+            preferredHairLength: 5.5,
+            preferredBreastSize: 5.5,
+            preferredHipWidth: 6,
+            preferredButtockFullness: 6,
+            preferredShoulderChestWidth: 4,
+            preferredFitness: 5.5,
+            preferredHeightIn: 64,
+          },
         },
+        orificeCapacity: { vaginal: 'average', anal: 'average' },
         painTolerance: 4,
         painAppetite: 3,
         whitewing: false,
@@ -1200,6 +1358,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverHigh',
       preferredStrike: 'strikeHigh',
+      fightingStyleId: 'crafty',
     },
     socialStats: {
       static: {
@@ -1253,13 +1412,16 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           penisSize: 5.5,
         },
         attractionPrefs: {
-          preferredHairLength: 5.5,
-          preferredBreastSize: 5.5,
-          preferredHipWidth: 5.5,
-          preferredButtockFullness: 5.5,
-          preferredShoulderChestWidth: 5,
-          preferredFitness: 6,
-          preferenceSharpness: 2.1,
+          towardFemale: {
+            preferredHairLength: 5.5,
+            preferredBreastSize: 5.5,
+            preferredHipWidth: 5.5,
+            preferredButtockFullness: 5.5,
+            preferredShoulderChestWidth: 5,
+            preferredFitness: 6,
+            preferredHeightIn: 65,
+            preferenceSharpness: 2.1,
+          },
         },
         painTolerance: 6,
         painAppetite: 2,
@@ -1329,6 +1491,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'rustic',
     },
     socialStats: {
       static: {
@@ -1388,20 +1551,40 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           buttockFullness: 4.5,
           shoulderChestWidth: 8,
           fitness: 8,
-          penisSize: 6,
+          /** Imposing — above any wear-plug / plug L. */
+          penisSize: 8.5,
         },
         attractionPrefs: {
-          /** Soft village wife vibe — matches Natalie-like build. */
-          preferredHairLength: 5.5,
-          preferredBreastSize: 5.5,
-          preferredHipWidth: 6,
-          preferredButtockFullness: 5.5,
-          preferredShoulderChestWidth: 4.5,
-          preferredFitness: 4.5,
-          preferenceSharpness: 2.1,
+          towardFemale: {
+            /** Soft village wife vibe — matches Natalie-like build. */
+            preferredHairLength: 5.5,
+            preferredBreastSize: 5.5,
+            preferredHipWidth: 6,
+            preferredButtockFullness: 5.5,
+            preferredShoulderChestWidth: 4.5,
+            preferredFitness: 4.5,
+            preferredHeightIn: 64,
+            preferenceSharpness: 2.1,
+          },
         },
         painTolerance: 7,
         painAppetite: 2,
+        /**
+         * Married practice with Natalie — significant penisPitch (mirrors her receive tally);
+         * competent fingerPitch from years of attentive prep.
+         */
+        experience: {
+          penisPitch: {
+            first: 'experienced',
+            partners: { unit_natalie: 24 },
+            encounters: 24,
+          },
+          fingerPitch: {
+            first: 'experienced',
+            partners: { unit_natalie: 14 },
+            encounters: 14,
+          },
+        },
         whitefeather: false,
         attractedToBoys: false,
         attractedToGirls: true,
@@ -1463,6 +1646,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'hopeless',
       // Chronic left-leg limp — old sprain, not combat trauma.
       itemizedHealth: {
         footLeft: { health: 0.72, sprain: true },
@@ -1535,14 +1719,45 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           fitness: 3.5,
         },
         attractionPrefs: {
-          /** Prefers Dorcas-like: short hair, broad, labor-hard. */
-          preferredHairLength: 2.5,
-          preferredBreastSize: 5,
-          preferredHipWidth: 5,
-          preferredButtockFullness: 5,
-          preferredShoulderChestWidth: 7.5,
-          preferredFitness: 7.5,
-          preferenceSharpness: 2.0,
+          towardMale: {
+            /** Prefers Dorcas-like: short hair, broad, labor-hard. */
+            preferredHairLength: 2.5,
+            preferredBreastSize: 5,
+            preferredHipWidth: 5,
+            preferredButtockFullness: 5,
+            preferredShoulderChestWidth: 7.5,
+            preferredFitness: 7.5,
+            preferredHeightIn: 73,
+            preferenceSharpness: 2.0,
+          },
+          towardFemale: {
+            preferredHairLength: 5.5,
+            preferredBreastSize: 6,
+            preferredHipWidth: 6.5,
+            preferredButtockFullness: 6,
+            preferredShoulderChestWidth: 4.5,
+            preferredFitness: 4,
+            preferredHeightIn: 64,
+          },
+        },
+        /** Soft motherly — vaginal accommodating; anal average. */
+        orificeCapacity: { vaginal: 'accommodating', anal: 'average' },
+        experience: {
+          vaginal: {
+            first: 'experienced',
+            partners: { unit_dorcas: 24 },
+            encounters: 24,
+          },
+          anal: {
+            first: 'experienced',
+            partners: { unit_dorcas: 6 },
+            encounters: 6,
+          },
+          oralReceiveMale: {
+            first: 'experienced',
+            partners: { unit_dorcas: 10 },
+            encounters: 10,
+          },
         },
         painTolerance: 4,
         painAppetite: 1,
@@ -1621,6 +1836,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeHigh',
+      fightingStyleId: 'brigand',
     },
     socialStats: {
       static: {
@@ -1735,6 +1951,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'undisciplined',
     },
     socialStats: {
       static: {
@@ -1803,13 +2020,16 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           penisSize: 5,
         },
         attractionPrefs: {
-          preferredHairLength: 6.5,
-          preferredBreastSize: 5.5,
-          preferredHipWidth: 5.5,
-          preferredButtockFullness: 5.5,
-          preferredShoulderChestWidth: 4.5,
-          preferredFitness: 5,
-          preferenceSharpness: 2.3,
+          towardFemale: {
+            preferredHairLength: 6.5,
+            preferredBreastSize: 5.5,
+            preferredHipWidth: 5.5,
+            preferredButtockFullness: 5.5,
+            preferredShoulderChestWidth: 4.5,
+            preferredFitness: 5,
+            preferredHeightIn: 65,
+            preferenceSharpness: 2.3,
+          },
         },
         painTolerance: 4,
         painAppetite: 2,
@@ -1881,6 +2101,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'undisciplined',
     },
     socialStats: {
       static: {
@@ -1946,14 +2167,28 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
           fitness: 4,
         },
         attractionPrefs: {
-          preferredHairLength: 4,
-          preferredBreastSize: 5,
-          preferredHipWidth: 5,
-          preferredButtockFullness: 5,
-          preferredShoulderChestWidth: 5.5,
-          preferredFitness: 5.5,
-          preferenceSharpness: 2.2,
+          towardMale: {
+            preferredHairLength: 4,
+            preferredBreastSize: 5,
+            preferredHipWidth: 5,
+            preferredButtockFullness: 5,
+            preferredShoulderChestWidth: 5.5,
+            preferredFitness: 5.5,
+            preferredHeightIn: 68,
+            preferenceSharpness: 2.2,
+          },
+          towardFemale: {
+            preferredHairLength: 6.5,
+            preferredBreastSize: 4,
+            preferredHipWidth: 4.5,
+            preferredButtockFullness: 4.5,
+            preferredShoulderChestWidth: 3.5,
+            preferredFitness: 4,
+            preferredHeightIn: 64,
+          },
         },
+        /** Scholarly slender — slightly petite. */
+        orificeCapacity: { vaginal: 'petite', anal: 'petite' },
         painTolerance: 3,
         painAppetite: 1,
         whitewing: false,
@@ -2026,6 +2261,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'undisciplined',
     },
     socialStats: {
       static: {
@@ -2140,6 +2376,7 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
       }),
       preferredCover: 'coverMid',
       preferredStrike: 'strikeMid',
+      fightingStyleId: 'undisciplined',
     },
     socialStats: {
       static: {

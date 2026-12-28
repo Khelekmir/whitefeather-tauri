@@ -57,18 +57,25 @@ const GARMENT_TORSO: CoverageMap = {
  * Dress / robe / tunic hang length for the **shirt** slot (hem only — no arms).
  * Sleeve cut is a separate axis: see GARMENT_SLEEVE_COVERAGE / sleeveStyle.
  *
- * - tunic: standard shirt — torso (+ light hip), no thigh coverage
+ * - tunic: long shirt — torso, seat, and groin hang (extra layer over pants/panties)
  * - short: mid-thigh dress (Florina) — hips + thighs, stops above the knee
  * - long: ankle-length robe/dress (Serra) — through lower legs, hem at feet
  * - full: ceremonial / trailing robe — stronger foot hem coverage
  *
  * Legs stay empty on the unit; the garment provides coverage via these maps.
+ * Hang cloth is still open between the legs for panty aside under skirts/tunics.
  */
 export const GARMENT_LENGTH_COVERAGE: Record<GarmentLengthPreset, CoverageMap> = {
   tunic: {
     ...GARMENT_TORSO,
-    hipLeft: 0.35,
-    hipRight: 0.35,
+    hipLeft: 0.7,
+    hipRight: 0.7,
+    groin: 0.55,
+    anus: 0.5,
+    buttockLeft: 0.65,
+    buttockRight: 0.65,
+    thighOuterLeft: 0.2,
+    thighOuterRight: 0.2,
   },
   short: {
     ...GARMENT_TORSO,

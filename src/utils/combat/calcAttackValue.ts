@@ -28,6 +28,11 @@ export type BloodFractionOpts = {
   bloodRemainingFraction?: number;
   bloodStaminaFactor?: number;
   bloodAttackFactor?: number;
+  /**
+   * Standing-leverage mult when cannot stand (both legs broken, unmounted).
+   * Default 1; typically COMBAT_TUNING.brokenLegMovement.cannotStandAttackMult.
+   */
+  cannotStandAttackMult?: number;
 };
 
 export type LimbAttackOpts = {
@@ -36,6 +41,37 @@ export type LimbAttackOpts = {
   /** Offhand occupied by shield or weapon (blocks two-hand grip). */
   offhandOccupied?: boolean;
 };
+
+/**
+ * Body-weapon kinds when swinging with no usable weapon (empty, broken, or lab override).
+ * Battleground lab UI exposes punch / kick / knee; combat-lewd uses the full set.
+ */
+export type UnarmedKind =
+  | 'punch'
+  | 'slap'
+  | 'backhand'
+  | 'scratch'
+  | 'kick'
+  | 'knee'
+  | 'headbutt'
+  | 'elbow'
+  | 'bite';
+
+/** True when attack value / spill skill should use the unequipped pool. */
+export function usesUnequippedSkillPool(weaponType: string): boolean {
+  return (
+    weaponType === 'punch' ||
+    weaponType === 'slap' ||
+    weaponType === 'backhand' ||
+    weaponType === 'scratch' ||
+    weaponType === 'kick' ||
+    weaponType === 'knee' ||
+    weaponType === 'headbutt' ||
+    weaponType === 'elbow' ||
+    weaponType === 'bite' ||
+    weaponType === 'unequipped'
+  );
+}
 
 export interface AttackValueResult {
   attackValue: number;
@@ -97,15 +133,18 @@ export function calcMainhandAttackValue(
   offhandIsShield: boolean,
   offhandWeight: number,
   blood?: BloodFractionOpts,
-  limb?: LimbAttackOpts
+  limb?: LimbAttackOpts,
+  /** When empty/broken (or caller forces null), punch vs kick typeInfo. */
+  unarmedKind: UnarmedKind = 'punch'
 ): AttackValueResult {
   const broken = isWeaponBroken(mainhandIn);
   // Broken blade → unequipped/punch for power (still equipped for inventory/UI).
   const mainhand = broken ? null : mainhandIn;
   const template = mainhand ? getItemTemplate(mainhand.templateId) : null;
-  const weaponType =
-    mainhand?.weaponType ??
-    (mainhand?.itemType === 'weapon' ? 'dagger' : 'punch');
+  const weaponType = mainhand
+    ? mainhand.weaponType ??
+      (mainhand.itemType === 'weapon' ? 'dagger' : unarmedKind)
+    : unarmedKind;
   const typeInfo = getWeaponTypeInfo(weaponType);
   const materialId = mainhand?.material ?? 'body';
   const material = getMaterial(materialId);
@@ -113,10 +152,12 @@ export function calcMainhandAttackValue(
   const weight = mainhand && template
     ? Math.max(0.1, calcItemWeight(template))
     : typeInfo.sizeFactor * Math.max(0.1, material.weight);
-  const skillRank =
-    (weaponSkill as Record<string, number>)[weaponType] ??
-    weaponSkill.unequipped ??
-    1;
+  // Body weapons share the unequipped skill pool (not separate WeaponTypeIds).
+  const skillRank = usesUnequippedSkillPool(weaponType)
+    ? (weaponSkill.unequipped ?? 1)
+    : ((weaponSkill as Record<string, number>)[weaponType] ??
+      weaponSkill.unequipped ??
+      1);
 
   const ratio = mainhandIn ? weaponDurabilityRatio(mainhandIn) : 1;
   const durabilityAttackMult = mainhand
@@ -179,6 +220,7 @@ export function calcMainhandAttackValue(
     twoHandedMultiplier > 0 ? gripAfterFallback / twoHandedMultiplier : 1;
 
   const trauma = calcTraumaPenalties(itemizedHealth);
+  const cannotStandAttack = blood?.cannotStandAttackMult ?? 1;
   const attackValue =
     adjusted *
     gripAdjust *
@@ -191,7 +233,8 @@ export function calcMainhandAttackValue(
     durabilityAttackMult *
     limbAttack.mult *
     trauma.attackMult *
-    trauma.globalCombatMult;
+    trauma.globalCombatMult *
+    cannotStandAttack;
 
   return {
     attackValue,

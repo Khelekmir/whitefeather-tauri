@@ -409,6 +409,9 @@ const STARTER_CARE_EXTRA: Partial<
     { templateId: 'field-bandage', count: 6 },
     { templateId: 'vulnerary-salve', count: 3 },
   ],
+  /** Clerics / light acolytes — anointing oil for rites (also combat-lewd prep). */
+  unit_serra: [{ templateId: 'anointing-oil', count: 2 }],
+  unit_lucy: [{ templateId: 'anointing-oil', count: 2 }],
 };
 
 /** Archer ammo seed (owned bank). */

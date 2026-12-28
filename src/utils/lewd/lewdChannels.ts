@@ -7,11 +7,23 @@ import {
   type RelationshipGraph,
 } from '../social/relationshipState';
 import {
+  arousalSoftSlackForAct,
   evaluateArousalReadiness,
   requiredArousalForAct,
   testosteroneRequiredMult,
   type ArousalReadiness,
 } from './arousalGate';
+import {
+  preferenceDebtConcurrentRelief01,
+  preferenceDebtForgiveness01,
+  preferenceDebtHeatRelief01,
+  preferencePsychContribution,
+} from './preferencePsych';
+import {
+  effectivePreferenceForPart,
+  preferenceCoaxCapForPart,
+} from './coaxTrust';
+import type { PreferenceBand } from '../../data/lewd/preferenceLexicon';
 import { calcStimulation, type StimulationResult } from './calcStimulation';
 import {
   clothingBarrierForLewdTarget,
@@ -34,6 +46,7 @@ import {
   bondFromEdge,
   effectiveOrientationResistance,
   intimacyAllowedForAct,
+  loverCoaxAffinity01,
   psychBondMultiplier,
   socialMultFromBond,
   type BondSnapshot,
@@ -42,6 +55,7 @@ import { lewdTargetToBodyParts } from '../../data/lewd/lewdPartCoverage';
 import { maxBruiseOnParts } from '../combat/bruise';
 import { getLewdAction, getLewdBit, toLewdSexKey } from './lewdCatalogAccess';
 import { LEWD_TUNING as T } from './lewdTuning';
+import { giverTechniqueMultForChannel } from './sexualTechnique';
 import { warpedPreferredIntensity } from './preferredIntensityWarp';
 
 /** One concurrent stim locus (hand, mouth, genitals, …). */
@@ -153,7 +167,22 @@ export interface ResolvedChannel {
   targetName: string;
   actorName: string;
   stimulation: StimulationResult;
+  /** Effective preference (authored + coax trust), used for psych debt. */
   preference: number;
+  /** Authored itemized preference (pre-coax). */
+  authoredPreference: number;
+  /** Soft ceiling for coax, if this locus is on a coax domain. */
+  preferenceCoaxCap: number | null;
+  /** Lexicon band for preference (5 = neutral). */
+  preferenceBand: PreferenceBand;
+  /** Effective debt 0–1 after coax forgiveness. */
+  preferenceDebt01: number;
+  /** Debt before heat/concurrent forgiveness. */
+  preferenceDebtRaw01: number;
+  /** 0–1 coax forgiveness applied to this channel’s debt. */
+  preferenceDebtForgiveness01: number;
+  /** Flat psych discomfort from below-neutral preference (pre hold-scale). */
+  preferenceDebtDiscomfortFlat: number;
   /** Bruise-adjusted baseline preferred intensity (cold sweet spot). */
   basePreferredIntensity: number;
   /** Heat-warped preferred intensity used for stim match / overstep. */
@@ -251,7 +280,11 @@ function resolveOneChannel(
   ctx: ReturnType<typeof socialContext>,
   currentArousal: number,
   gateOpts: { climaxCount: number; receptivity: number },
-  itemsById?: Record<string, Item>
+  itemsById?: Record<string, Item>,
+  /** Tip-zone edge for preference-debt coax forgiveness (not the readiness gate). */
+  currentEdge = 0,
+  /** Concurrent liked-stim relief 0–1 (from sibling channels). */
+  concurrentDebtRelief01 = 0
 ): ResolvedChannel {
   const action = getLewdAction(channel.actionId);
   if (!action) throw new Error(`Unknown lewd action: ${channel.actionId}`);
@@ -261,7 +294,16 @@ function resolveOneChannel(
   if (!targetBit) throw new Error(`Unknown target part: ${channel.targetPart}`);
 
   const partRow = recipient.lewdStats.itemizedLewd[channel.targetPart];
-  const preference = partRow?.preference ?? 5;
+  const authoredPreference = partRow?.preference ?? 5;
+  const preference = effectivePreferenceForPart(
+    recipient,
+    channel.targetPart,
+    authoredPreference
+  );
+  const preferenceCoaxCap = preferenceCoaxCapForPart(
+    recipient,
+    channel.targetPart
+  );
   const authoredPreferred = partRow?.prefIntensity ?? 3;
   const maxIntensity = partRow?.maxIntensity ?? 8;
   // Combat bruise on mapped body parts lowers what feels “attuned.”
@@ -337,10 +379,13 @@ function resolveOneChannel(
   const dominanceActor = proactive.lewdStats.static.submissive ? 0.7 : 1.2;
   const dominanceRecipient = recipient.lewdStats.static.submissive ? 0.7 : 1.2;
   const submissionMultiplier = dominanceActor / Math.max(0.3, dominanceRecipient);
-  const attackerMultiplier = Math.max(
-    0.85,
-    proactive.lewdStats.static.charisma / 5
+  const techniqueMult = giverTechniqueMultForChannel(
+    proactive,
+    channel,
+    recipient.sex
   );
+  const attackerMultiplier =
+    Math.max(0.85, proactive.lewdStats.static.charisma / 5) * techniqueMult;
 
   const hormones = hormonesForUnit(recipient);
   const lengthDays = recipient.lewdStats.static.ovulationCycleLength || 28;
@@ -413,16 +458,21 @@ function resolveOneChannel(
   let arousalRequired = requiredArousalForAct(
     action.intimacy,
     targetBit.intimacy,
-    targetBit.sensitivity
+    targetBit.sensitivity,
+    { bondEase01: loverCoaxAffinity01(ctx.bond) }
   );
   // ♀ testosterone slightly eases act gates (T lane; E handles arousal gain).
   if (recipient.sex === 'F' && hormones) {
     arousalRequired *= testosteroneRequiredMult(hormones.testosterone);
   }
+  const isOrifice = action.access === 'orifice';
   let arousalReadiness = evaluateArousalReadiness(
     currentArousal,
     arousalRequired,
-    gateOpts
+    {
+      ...gateOpts,
+      softSlack: arousalSoftSlackForAct(isOrifice),
+    }
   );
   // Already-engaged penetration clench: don't hard-rebuff the penetrator.
   if (channel.source === 'reaction' && arousalReadiness === 'hardUnready') {
@@ -443,13 +493,24 @@ function resolveOneChannel(
   );
 
   const P = T.psych;
-  const prefNorm = Math.max(0, Math.min(1, preference / 10));
+  const intimacyPsych = Math.max(0.15, Math.min(1, action.intimacy / 9));
+  const heatRelief = preferenceDebtHeatRelief01(currentArousal, currentEdge);
+  const debtForgive = preferenceDebtForgiveness01(
+    heatRelief,
+    concurrentDebtRelief01
+  );
+  const prefPsych = preferencePsychContribution(
+    preference,
+    intimacyPsych,
+    debtForgive
+  );
   const context = Math.max(0, Math.min(1, interest * ctx.socialMult));
+  // Preference term is signed: below neutral (5) subtracts (psych debt),
+  // softened by heat/edge + concurrent liked stim (not the readiness gate).
   const psychRaw =
-    P.preferenceWeight * prefNorm +
+    prefPsych.term +
     P.intensityMatchWeight * stim.intensityMatch +
     P.desireContextWeight * context;
-  const intimacyPsych = Math.max(0.15, Math.min(1, action.intimacy / 9));
   const bondPsych = psychBondMultiplier(
     ctx.bond,
     action.intimacy,
@@ -476,13 +537,17 @@ function resolveOneChannel(
     : 0;
 
   if (mindOk) {
-    psychQuality = Math.min(
-      1.25,
-      psychRaw *
-        P.outputScale *
-        (0.55 + 0.45 * intimacyPsych) *
-        bondPsych *
-        skinshipCrest
+    // Debt can drive psychRaw negative → clamp quality at 0 (discomfort carries sting).
+    psychQuality = Math.max(
+      0,
+      Math.min(
+        1.25,
+        psychRaw *
+          P.outputScale *
+          (0.55 + 0.45 * intimacyPsych) *
+          bondPsych *
+          skinshipCrest
+      )
     );
     physioQuality = basePhysio;
     if (arousalReadiness === 'softUnready') {
@@ -507,6 +572,13 @@ function resolveOneChannel(
     actorName: actorBit?.name ?? channel.actorPart,
     stimulation: stim,
     preference,
+    authoredPreference,
+    preferenceCoaxCap,
+    preferenceBand: prefPsych.band,
+    preferenceDebt01: prefPsych.debt01,
+    preferenceDebtRaw01: prefPsych.debtRaw01,
+    preferenceDebtForgiveness01: prefPsych.forgiveness01,
+    preferenceDebtDiscomfortFlat: bodyContactOk ? prefPsych.discomfortFlat : 0,
     basePreferredIntensity,
     preferredIntensity,
     intensityHeat01: intensityWarp.heat01,
@@ -600,6 +672,12 @@ export function mergeResolvedChannels(
   } else if (arousalSoftUnready) {
     readinessDiscomfortFlat += T.arousalGate.softUnreadyDiscomfort;
   }
+  // Below-neutral preference → psych debt discomfort (coax / aversion sting).
+  const prefDebtFlat = Math.max(
+    0,
+    ...resolved.map((r) => r.preferenceDebtDiscomfortFlat)
+  );
+  readinessDiscomfortFlat += prefDebtFlat;
 
   // Hard-unready: too cold — rebuff the beat. Intimacy violation keeps physio
   // (body-commit) while psych from willing channels may still soft-OR in.
@@ -707,7 +785,7 @@ export function analyzeChannels(
   channels: LewdChannel[],
   currentArousal: number,
   relationships?: RelationshipGraph,
-  gateOpts?: { climaxCount?: number; receptivity?: number },
+  gateOpts?: { climaxCount?: number; receptivity?: number; edge?: number },
   itemsById?: Record<string, Item>
 ): ResolvedChannel[] {
   if (channels.length < 1) throw new Error('Need at least one channel');
@@ -719,6 +797,24 @@ export function analyzeChannels(
     climaxCount: gateOpts?.climaxCount ?? 0,
     receptivity: gateOpts?.receptivity ?? 1,
   };
+  const edge = gateOpts?.edge ?? 0;
+  // Pass 1: heat forgiveness only — learn which siblings are liked.
+  const draft = channels.map((ch) =>
+    resolveOneChannel(
+      proactive,
+      recipient,
+      ch,
+      ctx,
+      currentArousal,
+      gate,
+      itemsById,
+      edge,
+      0
+    )
+  );
+  const concurrentRelief = preferenceDebtConcurrentRelief01(draft);
+  if (concurrentRelief < 0.01 || channels.length < 2) return draft;
+  // Pass 2: re-resolve debt channels with concurrent liked-stim relief.
   return channels.map((ch) =>
     resolveOneChannel(
       proactive,
@@ -727,7 +823,9 @@ export function analyzeChannels(
       ctx,
       currentArousal,
       gate,
-      itemsById
+      itemsById,
+      edge,
+      concurrentRelief
     )
   );
 }

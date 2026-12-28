@@ -6,6 +6,7 @@ import {
 } from './calcDefenseChances';
 import { calcDodgeStamina, calcParryStamina } from './calcStaminaLoss';
 import { roundToThousandths } from './penalties';
+import { COMBAT_LOG_TAG } from './combatLogTags';
 import type { FighterState } from './resolveBasicAttack';
 import { calcTraumaPenalties } from './traumaFlags';
 
@@ -56,7 +57,7 @@ export function applyNpcDefenseOutcome(
       roundToThousandths(b.staminaCurrent - cost)
     );
     log.push(
-      `${defender.unit.name} dodges ${attackerIn.unit.name}'s attack (QTE edge zone · dodge ${(chances.dodge * 100).toFixed(0)}%${detailBit}). Stamina −${cost} → ${b.staminaCurrent}.`
+      `${COMBAT_LOG_TAG.dodge} ${defender.unit.name} dodges ${attackerIn.unit.name}'s attack (QTE edge zone · dodge ${(chances.dodge * 100).toFixed(0)}%${detailBit}). Stamina −${cost} → ${b.staminaCurrent}. · no wound`
     );
     return { outcome: 'dodge', chances, defender, log, roll: 0 };
   }
@@ -73,7 +74,7 @@ export function applyNpcDefenseOutcome(
     roundToThousandths(b.staminaCurrent - cost)
   );
   log.push(
-    `${defender.unit.name} parries ${attackerIn.unit.name}'s attack (QTE band zone · parry ${(chances.parry * 100).toFixed(0)}%${detailBit}). Stamina −${cost} → ${b.staminaCurrent}.`
+    `${COMBAT_LOG_TAG.parry} ${defender.unit.name} parries ${attackerIn.unit.name}'s attack (QTE band zone · parry ${(chances.parry * 100).toFixed(0)}%${detailBit}). Stamina −${cost} → ${b.staminaCurrent}. · no wound`
   );
   return { outcome: 'parry', chances, defender, log, roll: 0 };
 }
@@ -105,7 +106,7 @@ export function resolveNpcDefense(
       roundToThousandths(b.staminaCurrent - cost)
     );
     log.push(
-      `${defender.unit.name} dodges ${attackerIn.unit.name}'s attack (p=${chances.dodge.toFixed(2)}, roll=${dodgeRoll.toFixed(2)}). Stamina −${cost} → ${b.staminaCurrent}.`
+      `${COMBAT_LOG_TAG.dodge} ${defender.unit.name} dodges ${attackerIn.unit.name}'s attack (p=${chances.dodge.toFixed(2)}, roll=${dodgeRoll.toFixed(2)}). Stamina −${cost} → ${b.staminaCurrent}. · no wound`
     );
     return {
       outcome: 'dodge',
@@ -138,7 +139,7 @@ export function resolveNpcDefense(
       roundToThousandths(b.staminaCurrent - cost)
     );
     log.push(
-      `${defender.unit.name} parries ${attackerIn.unit.name}'s attack (p=${chances.parry.toFixed(2)}, roll=${parryRoll.toFixed(2)}). Stamina −${cost} → ${b.staminaCurrent}.`
+      `${COMBAT_LOG_TAG.parry} ${defender.unit.name} parries ${attackerIn.unit.name}'s attack (p=${chances.parry.toFixed(2)}, roll=${parryRoll.toFixed(2)}). Stamina −${cost} → ${b.staminaCurrent}. · no wound`
     );
     return {
       outcome: 'parry',

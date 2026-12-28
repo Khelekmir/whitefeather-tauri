@@ -37,10 +37,58 @@ export interface ScaleRhythmWindowInput {
   speedFactor?: number;
   /** From calcRhythmCompetence.luckFactor — widens crit band when high. */
   luckFactor?: number;
+  /**
+   * Attack period P (seconds) from encounter cadence. When set, collapse
+   * base duration is derived from P; stance/competence/SPD scale it
+   * proportionally (with a relative clamp). Omitting falls back to
+   * `COMBAT_TUNING.rhythm.durationMs` (1100).
+   */
+  attackPeriodSeconds?: number;
 }
 
 const R = COMBAT_TUNING.rhythm;
 const Comp = R.competence;
+
+/**
+ * Neutral collapsing-square duration from attack period P.
+ * Used as the base before stance / competence / SPD proportional scalers.
+ */
+export function baseDurationMsFromAttackPeriod(periodSeconds: number): number {
+  const q = COMBAT_TUNING.encounter.qteFromPeriod;
+  const p = Math.max(0.5, periodSeconds);
+  return Math.round(
+    Math.max(q.minMs, Math.min(q.maxMs, p * 1000 * q.periodFraction))
+  );
+}
+
+/**
+ * Apply attack-QTE duration scalers around a period- (or legacy-) base.
+ * Relative clamp keeps similar-weapon warriors from extreme duration gaps.
+ */
+export function scaleAttackDurationMs(
+  baseDurationMs: number,
+  opts: {
+    stanceSpeed: number;
+    untrainedHaste: number;
+    speedEase: number;
+    /** When true, clamp vs base using encounter.qteFromPeriod relativeMult*. */
+    clampRelativeToBase?: boolean;
+  }
+): number {
+  const q = COMBAT_TUNING.encounter.qteFromPeriod;
+  const stanceSpeed = Math.max(0.5, opts.stanceSpeed);
+  const untrainedHaste = Math.max(0.5, opts.untrainedHaste);
+  const speedEase = Math.max(0.5, opts.speedEase);
+  let durationMs =
+    (baseDurationMs / (stanceSpeed * untrainedHaste)) * speedEase;
+  if (opts.clampRelativeToBase !== false) {
+    durationMs = Math.max(
+      baseDurationMs * q.relativeMultMin,
+      Math.min(baseDurationMs * q.relativeMultMax, durationMs)
+    );
+  }
+  return Math.max(q.absoluteFloorMs, Math.round(durationMs));
+}
 
 /**
  * Collapsing-square spin from uncapped skill signal.
@@ -87,14 +135,22 @@ export function scaleRhythmWindow(
   const stanceSpeed = 1 + (1 - Math.min(1, wf)) * 0.35;
   const untrainedHaste = 1 + (1 - Math.min(1, competence)) * Comp.untrainedHaste;
   const speedEase = 1 + speedFactor * Comp.speedEase;
-  const durationMs = Math.round(
-    (R.durationMs / (stanceSpeed * untrainedHaste)) * speedEase
-  );
+  const periodSec = opts.attackPeriodSeconds;
+  const baseDurationMs =
+    periodSec != null && periodSec > 0
+      ? baseDurationMsFromAttackPeriod(periodSec)
+      : R.durationMs;
+  const durationMs = scaleAttackDurationMs(baseDurationMs, {
+    stanceSpeed,
+    untrainedHaste,
+    speedEase,
+    clampRelativeToBase: periodSec != null && periodSec > 0,
+  });
 
   const luckCrit = 1 + luckFactor * Comp.luckCritBonus;
 
   return {
-    durationMs: Math.max(350, durationMs),
+    durationMs,
     startScale: R.startScale,
     endScale: R.endScale,
     critBand: Math.max(0.02, R.critBand * bandScale * luckCrit),
@@ -109,7 +165,8 @@ export function scaleRhythmWindow(
 /** Convenience when you already have a competence breakdown. */
 export function scaleRhythmWindowFromCompetence(
   windowFactor: number,
-  competence: RhythmCompetenceBreakdown
+  competence: RhythmCompetenceBreakdown,
+  opts?: { attackPeriodSeconds?: number }
 ): RhythmWindow {
   return scaleRhythmWindow({
     windowFactor,
@@ -117,6 +174,7 @@ export function scaleRhythmWindowFromCompetence(
     rawCompetence: competence.rawCompetence,
     speedFactor: competence.speedFactor,
     luckFactor: competence.luckFactor,
+    attackPeriodSeconds: opts?.attackPeriodSeconds,
   });
 }
 

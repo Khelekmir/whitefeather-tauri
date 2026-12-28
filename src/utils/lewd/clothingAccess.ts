@@ -117,12 +117,21 @@ export function clothingBarrierForLewdTarget(
           ...(item.garmentState?.displace ?? {}),
           [part]: Math.max(item.garmentState?.displace?.[part] ?? 0, amount),
         };
+        // Groin shift also clears anus panel so orifice prep/access stay coherent.
+        if (part === 'groin') {
+          nextDisp.anus = Math.max(nextDisp.anus ?? 0, amount);
+        }
+        if (part === 'anus') {
+          nextDisp.groin = Math.max(nextDisp.groin ?? 0, amount);
+        }
         item.garmentState = {
           ...item.garmentState,
           displace: nextDisp,
           macros: {
             ...item.garmentState?.macros,
-            ...(part === 'groin' ? { crotchAside: true } : {}),
+            ...(part === 'groin' || part === 'anus'
+              ? { crotchAside: true }
+              : {}),
             ...(part === 'chestLeft' || part === 'chestRight'
               ? { cupsDown: true }
               : {}),

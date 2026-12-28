@@ -14,6 +14,7 @@ import { LEWD_TUNING as T } from './lewdTuning';
  * Body posture for cloth / skin fluid routing (Lab + resolve; scene tags thin).
  * - standing: overflow → inner thigh / calf
  * - seated / lying: pool on seat (no “up the thighs”)
+ * - kneeling: on knees (e.g. oral) — runoff to thigh; not chair-seat pooling
  * - handsKnees: face-down ass-up — runoff toward knees (pubic-hair drip gate deferred)
  * - sideLying: spooning / side entry — lower hip/seat + thigh
  * - mounted: cowgirl — overflow share can soil partner crotch cloth when applied
@@ -21,6 +22,7 @@ import { LEWD_TUNING as T } from './lewdTuning';
 export type EncounterPosture =
   | 'standing'
   | 'seated'
+  | 'kneeling'
   | 'lying'
   | 'handsKnees'
   | 'sideLying'
@@ -82,6 +84,18 @@ export interface EncounterArousalState {
    * Cloth/orifice soil stays anonymous; do not mirror donor id there.
    */
   fluidDeposits?: EncounterFluidDeposit[];
+  /**
+   * Encounter-local accepting orifice practice seconds by family
+   * (anal / vagina). Crystallizes into LewdExperience.encounters (sessions).
+   */
+  orificePracticeSeconds?: Partial<Record<'anal' | 'vagina', number>>;
+  /** Session already granted this scene (max 1 / family). */
+  orificePracticeGranted?: Partial<Record<'anal' | 'vagina', boolean>>;
+  /** Technique drip seconds by LewdExperience key (e.g. oralPitchFemale). */
+  techniquePracticeSeconds?: Partial<Record<string, number>>;
+  techniquePracticeGranted?: Partial<Record<string, boolean>>;
+  /** Anal coax-trust credit already granted this encounter (max 1). */
+  coaxTrustGranted?: Partial<Record<'anal', boolean>>;
 }
 
 export interface EncounterArousalUpdate {
@@ -130,6 +144,11 @@ export interface EncounterArousalUpdate {
    * Omit for solo / no-relationship beats (continuum + body-commit only).
    */
   bond?: BondSnapshot;
+  /**
+   * Standing lust 0–100 — feeds novelty thirst for innocent / low-erogenous touch.
+   * Omit → thirst uses Desire / desireHeat from bond only.
+   */
+  lust?: number;
 }
 
 /** Psych continuum bands for Lab / prose. */
@@ -148,6 +167,58 @@ export function psychDiscomfortBand(psych: number): PsychDiscomfortBand {
   if (psych >= C.strain) return 'strain';
   if (psych >= C.notice) return 'notice';
   return 'clear';
+}
+
+/** 0–1 thirst for novelty restore on innocent touch (lust / Desire / desireHeat). */
+export function noveltyThirst01(opts: {
+  lust?: number;
+  desire?: number;
+  desireHeat?: number;
+}): number {
+  const G = T.encounter.noveltyGate;
+  const lust = Math.max(0, opts.lust ?? 0);
+  const desire = Math.max(0, opts.desire ?? 0);
+  const heat = Math.max(0, opts.desireHeat ?? 0);
+  const lust01 =
+    lust <= G.lustFloor
+      ? 0
+      : Math.min(1, (lust - G.lustFloor) / Math.max(1, 100 - G.lustFloor));
+  const des01 =
+    desire <= G.desireFloor
+      ? 0
+      : Math.min(1, (desire - G.desireFloor) / Math.max(1, 100 - G.desireFloor));
+  const heat01 =
+    heat <= G.desireFloor
+      ? 0
+      : Math.min(1, (heat - G.desireFloor) / Math.max(1, 100 - G.desireFloor));
+  return Math.max(
+    0,
+    Math.min(
+      1,
+      lust01 * G.lustWeight +
+        des01 * G.desireWeight +
+        heat01 * G.desireHeatWeight
+    )
+  );
+}
+
+/**
+ * How much of the novelty *bonus* applies for this erogenous rank + thirst.
+ * High-rank zones ≈ 1; low-rank without thirst ≈ erogenousFloor.
+ */
+export function noveltyBonusScale01(
+  erogenous: number,
+  thirst01: number
+): number {
+  const G = T.encounter.noveltyGate;
+  const rank = Math.max(0, Math.min(1, erogenous));
+  const t = Math.min(1, rank / Math.max(0.01, G.erogenousFullRank));
+  const eroScale = G.erogenousFloor + (1 - G.erogenousFloor) * (t * t * (3 - 2 * t));
+  const thirst = Math.max(0, Math.min(1, thirst01));
+  return Math.max(
+    0,
+    Math.min(1, eroScale + (1 - eroScale) * thirst * G.thirstRestore)
+  );
 }
 
 /**
@@ -240,7 +311,7 @@ export interface EncounterArousalResult extends EncounterArousalState {
   softCap: number;
   /** Edge at tip (before reset); 0 if no climax this beat. */
   edgeAtClimax: number;
-  /** Arousal at tip (before afterglow drop); 0 if no climax. */
+  /** Arousal at tip (before sex-keyed afterglow settling); 0 if no climax. */
   arousalAtClimax: number;
   /** Instantaneous edge push used for tip check. */
   tipPush: number;
@@ -317,12 +388,104 @@ export function createEncounterArousalState(): EncounterArousalState {
   };
 }
 
+/**
+ * Force a climax without tip-push math (combat finish acts).
+ * No-ops while male refractory. Applies the same settling as a natural tip.
+ */
+export function forceEncounterClimax(
+  state: EncounterArousalState,
+  sex: Sex
+): EncounterArousalState & {
+  climaxed: boolean;
+  edgeAtClimax: number;
+  arousalAtClimax: number;
+} {
+  const E = T.encounter;
+  const n = normalizeState(state);
+  if (sex === 'M' && n.refractorySecondsRemaining > 0.001) {
+    return {
+      ...state,
+      ...n,
+      discomfort: syncComposite(n.discomfortPhys, n.discomfortPsych),
+      climaxed: false,
+      edgeAtClimax: 0,
+      arousalAtClimax: 0,
+    };
+  }
+  const edgeAtClimax = Math.max(n.edge, E.climaxTip.minEdge);
+  const arousalAtClimax = n.arousal;
+  const prior = n.climaxCount;
+  const wasInOrgasmWindow = n.orgasmSecondsRemaining > 0.001;
+  const climaxCount = prior + 1;
+  const receptivity = Math.min(
+    E.receptivityCap,
+    n.receptivity + E.receptivityPerClimax
+  );
+  let discomfortPhys = clamp100(
+    n.discomfortPhys - E.climaxDiscomfortPhysRelief
+  );
+  const discomfortPsych = clamp100(
+    n.discomfortPsych - E.climaxDiscomfortPsychRelief
+  );
+  if (wasInOrgasmWindow) {
+    discomfortPhys = clamp100(
+      discomfortPhys + E.postOrgasm.rapidClimaxPhysSpike
+    );
+  }
+  return {
+    ...state,
+    arousal: clamp100(
+      climaxArousalAfterSettling(arousalAtClimax, prior, sex)
+    ),
+    edge: E.climaxEdgeReset,
+    discomfortPhys,
+    discomfortPsych,
+    discomfort: syncComposite(discomfortPhys, discomfortPsych),
+    climaxCount,
+    receptivity,
+    orgasmSecondsRemaining: postOrgasmWindowSeconds(prior),
+    refractorySecondsRemaining:
+      sex === 'M' ? maleRefractorySecondsAfterClimax(prior) : 0,
+    erection01: sex === 'M' ? Math.min(n.erection01, 0.35) : 0,
+    climaxed: true,
+    edgeAtClimax,
+    arousalAtClimax,
+  };
+}
+
 /** Seconds of refractory after a male climax (prior count = climaxes before this one). */
 export function maleRefractorySecondsAfterClimax(priorClimaxCount: number): number {
   const R = T.encounter.refractory;
   const raw =
     R.baseSeconds + Math.max(0, priorClimaxCount) * R.perPriorClimaxExtraSeconds;
   return Math.min(R.maxSeconds, Math.max(0, raw));
+}
+
+type ClimaxArousalSettling = (typeof T.encounter.climaxArousalBySex)['M'];
+
+/** Sex-keyed climax arousal knobs; omitted / unknown sex → male (legacy). */
+export function climaxArousalSettlingForSex(sex?: Sex): ClimaxArousalSettling {
+  const by = T.encounter.climaxArousalBySex;
+  return sex === 'F' ? by.F : by.M;
+}
+
+/**
+ * Post-climax meter arousal: drop from tip level, floored by rising afterglow.
+ * ♂ sharp drop; ♀ mild dip + high floor (heat stays warm–hot).
+ */
+export function climaxArousalAfterSettling(
+  arousalAtTip: number,
+  priorClimaxCount: number,
+  sex?: Sex
+): number {
+  const S = climaxArousalSettlingForSex(sex);
+  const prior = Math.max(0, priorClimaxCount);
+  const drop = Math.max(S.dropFloor, S.drop - prior * S.dropPerPrior);
+  const afterglow = Math.min(
+    S.afterglowCap,
+    S.afterglowFloor + prior * S.afterglowFloorPerPrior
+  );
+  return Math.max(0, Math.min(100, Math.max(afterglow, arousalAtTip - drop)));
 }
 
 /**
@@ -382,8 +545,19 @@ export function updateEncounterArousal(
           Math.max(0.05, update.psychQuality + update.physioQuality)
         : 0;
     // Equal E voice on psych track softCap; pure social (psychShare≈1) gets full bonus.
+    // Low-erogenous / non-thirsty contact only keeps a fraction of that headroom so
+    // idle holds do not plateau near erotic soft-caps.
+    const thirstForCap = noveltyThirst01({
+      lust: update.lust,
+      desire: update.bond?.desire,
+      desireHeat: update.bond?.desireHeat,
+    });
+    const psychCapScale = noveltyBonusScale01(erogenous, thirstForCap);
     psychSoftCapBonus =
-      H.psychSoftCapBonusMax * estrogen01 * Math.max(0.15, psychShare);
+      H.psychSoftCapBonusMax *
+      estrogen01 *
+      Math.max(0.15, psychShare) *
+      (0.4 + 0.6 * psychCapScale);
   }
 
   const maleSoftCapBonus = update.sex === 'M' ? E.male.softCapBonus : 0;
@@ -557,12 +731,23 @@ export function updateEncounterArousal(
     noveltyArousalBelow = Male.noveltyArousalBelow;
   }
 
+  // Innocent / low-erogenous touch: throttle ongoing gain unless thirsty.
+  // Erotic zones keep ~full push; thirst restores innocent push situationally.
+  const thirstForPush = noveltyThirst01({
+    lust: update.lust,
+    desire: update.bond?.desire,
+    desireHeat: update.bond?.desireHeat,
+  });
+  const innocentPushScale =
+    0.52 + 0.48 * noveltyBonusScale01(erogenous, thirstForPush);
+
   const arousalPush =
     (E.arousalPsychGainPerSec * psychQ + E.arousalPhysioGainPerSec * physioQ) *
     physDamp *
     effectiveGainMult *
     hormoneGainMult *
-    maleArousalMult;
+    maleArousalMult *
+    innocentPushScale;
 
   // Lover-coax can keep a gain floor through overwhelm while only partially
   // suppressing decay — climb first, then residual decay (net).
@@ -573,12 +758,18 @@ export function updateEncounterArousal(
   if (canClimb) {
     const fill = softCap > 1 ? Math.min(0.98, arousal / softCap) : 0.98;
     const diminish = Math.pow(1 - fill, E.arousalDiminishPower);
-    const novelty =
+    const rawNoveltyBonus =
       arousal < noveltyArousalBelow
-        ? 1 +
-          (noveltyBoostMax - 1) *
-            (1 - arousal / Math.max(1, noveltyArousalBelow))
-        : 1;
+        ? (noveltyBoostMax - 1) *
+          (1 - arousal / Math.max(1, noveltyArousalBelow))
+        : 0;
+    const thirst01 = noveltyThirst01({
+      lust: update.lust,
+      desire: update.bond?.desire,
+      desireHeat: update.bond?.desireHeat,
+    });
+    const novelty =
+      1 + rawNoveltyBonus * noveltyBonusScale01(erogenous, thirst01);
     const room = Math.max(0, softCap - arousal);
     if (room < 0.35) {
       arousal = Math.min(arousal, softCap);
@@ -669,17 +860,10 @@ export function updateEncounterArousal(
       receptivity + E.receptivityPerClimax
     );
 
-    const drop = Math.max(
-      E.climaxArousalDropFloor,
-      E.climaxArousalDrop - prior * E.climaxArousalDropPerPrior
-    );
-    const afterglow = Math.min(
-      55,
-      E.climaxAfterglowFloor + prior * E.climaxAfterglowFloorPerPrior
-    );
-
     edge = E.climaxEdgeReset;
-    arousal = clamp100(Math.max(afterglow, arousal - drop));
+    arousal = clamp100(
+      climaxArousalAfterSettling(arousalAtClimax, prior, update.sex)
+    );
     discomfortPsych = clamp100(
       discomfortPsych - E.climaxDiscomfortPsychRelief
     );

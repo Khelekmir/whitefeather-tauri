@@ -1,34 +1,61 @@
 /**
  * Discrete insertable girth classes for orifice comfort (not length/depth).
- * Soft-cap dilation chain: tease → 1 finger → 2 fingers → tip → shaft → full.
+ *
+ * Ladder (player-facing plugs share toyS/M/L):
+ *   tease → 1 finger → 2 fingers / thumb / plug S → 3 fingers →
+ *   tip / plug M → average shaft / plug L → imposing shaft / phallic toy
+ *
+ * No cast “small penis” band — tip is a play phase. Plugs stop at L;
+ * imposing is penis / phallic-toy only.
  */
 
+import type { Unit as DetailedUnit } from '../../types/characters';
 import type { LewdChannel } from './lewdChannels';
 import { LEWD_TUNING as T } from './lewdTuning';
 
 export type InsertableSizeClass =
   | 'fingertip'
   | 'finger'
+  | 'thumb'
   | 'twoFinger'
   | 'threeFinger'
   | 'tongue'
   | 'penisTip'
   | 'penis'
+  | 'penisLarge'
+  | 'penisImposing'
   | 'toyS'
   | 'toyM'
   | 'toyL';
+
+/** Player-facing anal plug labels. */
+export type AnalPlugBand = 'S' | 'M' | 'L';
+
+export const ANAL_PLUG_SIZE_CLASS: Record<AnalPlugBand, InsertableSizeClass> = {
+  S: 'toyS',
+  M: 'toyM',
+  L: 'toyL',
+};
 
 export const INSERTABLE_SIZE_RANK: Record<InsertableSizeClass, number> = {
   fingertip: 1,
   finger: 2,
   tongue: 2,
+  /** Thick thumb ≈ plug S */
+  thumb: 3,
   twoFinger: 3,
+  toyS: 3,
   threeFinger: 4,
+  /** Penis tip ≈ plug M */
   penisTip: 5,
-  toyS: 5,
+  toyM: 5,
+  /** Average shaft ≈ plug L (no smaller cast penises) */
   penis: 7,
-  toyM: 7,
-  toyL: 9,
+  toyL: 7,
+  /** Soft imposing / M+ (e.g. Sain) — above any wear-plug */
+  penisLarge: 8,
+  /** Imposing (e.g. Dorcas) / phallic toy */
+  penisImposing: 9,
 };
 
 const PROBE_ACTIONS = new Set([
@@ -57,14 +84,35 @@ export function sizeRank(sizeClass: InsertableSizeClass): number {
 }
 
 /**
+ * Map authored penisSize (0–10) → shaft class.
+ * Tip play stays `penisTip` regardless; this is full-shaft / deep insert only.
+ * Cast has no small-penis band: below the large threshold → average `penis`.
+ */
+export function penisShaftClassFromSize(
+  penisSize?: number
+): 'penis' | 'penisLarge' | 'penisImposing' {
+  const P = T.orificePlay.penisSizeBands;
+  const n = penisSize ?? P.defaultSize;
+  if (n >= P.imposingAt) return 'penisImposing';
+  if (n >= P.largeAt) return 'penisLarge';
+  return 'penis';
+}
+
+function giverPenisSize(giver?: DetailedUnit | null): number | undefined {
+  return giver?.lewdStats?.static?.appearance?.penisSize;
+}
+
+/**
  * Map a channel's actor + action to an insertable class.
- * Probe with penisHead → penisTip; thrust/grind with penis* → penis.
+ * Probe with penisHead → penisTip; thrust/grind shaft → sized penis class.
  */
 export function insertableSizeClassFromChannel(
-  channel: LewdChannel
+  channel: LewdChannel,
+  opts?: { giver?: DetailedUnit | null }
 ): InsertableSizeClass | null {
   const actor = channel.actorPart;
   const action = channel.actionId;
+  const shaftClass = penisShaftClassFromSize(giverPenisSize(opts?.giver));
 
   if (/^tongue/i.test(actor) || actor === 'tongue' || actor === 'lips') {
     if (PROBE_ACTIONS.has(action) || action === 'tongueProbe') return 'tongue';
@@ -90,15 +138,15 @@ export function insertableSizeClassFromChannel(
       ) {
         return 'penisTip';
       }
-      return 'penis';
+      return shaftClass;
     }
     if (PROBE_ACTIONS.has(action) || TEASE_ACTIONS.has(action)) return 'penisTip';
-    if (action === 'thrust' || action === 'grind') return 'penis';
+    if (action === 'thrust' || action === 'grind') return shaftClass;
     return 'penisTip';
   }
 
   if (/^penisShaft/i.test(actor) || /^penis/i.test(actor)) {
-    if (INSERT_ACTIONS.has(action) || PROBE_ACTIONS.has(action)) return 'penis';
+    if (INSERT_ACTIONS.has(action) || PROBE_ACTIONS.has(action)) return shaftClass;
     return 'penisTip';
   }
 
@@ -124,7 +172,7 @@ export function isTeaseAction(actionId: string): boolean {
 
 /**
  * Soft-cap dilation this size class can gently raise toward.
- * Tease unlocks 1 finger; 1 finger unlocks 2; 2 unlocks tip; tip unlocks shaft; shaft → full.
+ * Tease unlocks 1 finger; digits unlock tip; tip unlocks shaft; shaft → full.
  */
 export function dilationSoftCapForSizeClass(
   sizeClass: InsertableSizeClass,
@@ -165,4 +213,14 @@ export function openCapacityRankFromDilation(dilation01: number): number {
     rank = b.rank;
   }
   return rank;
+}
+
+/** Seed dilation when a held anal plug of this class starts the scene. */
+export function analPlugSeedDilation01(
+  sizeClass: InsertableSizeClass = 'toyS'
+): number {
+  const by = T.orificePlay.analPlugSeedBySize as Partial<
+    Record<InsertableSizeClass, number>
+  >;
+  return by[sizeClass] ?? T.orificePlay.analPlugSeedDilation01;
 }

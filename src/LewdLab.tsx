@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { readCombatLewdHandoff } from './utils/combat/forcePosture';
 import {
   getDetailedCharacter,
   listDetailedCharacters,
@@ -8,10 +9,6 @@ import { getCombatCastInventory } from './data/starters/combatCastInventory';
 import { filterLewdAdults } from './data/social/castAdult';
 import { buildCastRelationshipGraph } from './data/social/castRelationshipSeeds';
 import type { Item } from './types/items';
-import type {
-  LongTermRelationshipId,
-  ShortTermRelationshipId,
-} from './data/social/relationships';
 import {
   alcoholInhibitionBreakdown,
 } from './utils/lewd/bacLewdInhibition';
@@ -35,7 +32,6 @@ import {
   intimateEncounterAllowed,
   orientationResistance01,
   setLongTerm,
-  setShortTerm,
   sexualDesireAllowed,
   sexualDesireSoftCap,
   sexualPairingHardBlocked,
@@ -65,6 +61,15 @@ import {
 } from './utils/lewd/lewdCatalogAccess';
 import { LEWD_TUNING } from './utils/lewd/lewdTuning';
 import { warpedPreferredIntensity } from './utils/lewd/preferredIntensityWarp';
+import {
+  intensityFlavorCaption,
+  intensityFlavorFor,
+} from './data/lewd/intensityFlavorLexicon';
+import { preferenceCaption } from './data/lewd/preferenceLexicon';
+import {
+  effectivePreferenceForPart,
+  getCoaxTrustLedger,
+} from './utils/lewd/coaxTrust';
 import { lewdTargetToBodyParts } from './data/lewd/lewdPartCoverage';
 import { maxBruiseOnParts } from './utils/combat/bruise';
 import {
@@ -125,6 +130,7 @@ import {
   seedAnalPlug,
   writeOrificePlayToEncounter,
 } from './utils/lewd/orificePlayState';
+import { ANAL_PLUG_SIZE_CLASS } from './utils/lewd/insertableSize';
 import { blendOrificeSlick } from './utils/lewd/orificeSlick';
 import { describeUnderwearWetness } from './utils/lewd/undergarmentWetnessFlavor';
 import { expandPreload } from './utils/lewd/expandPreload';
@@ -143,13 +149,23 @@ import {
   UNDRESS_ORDER_TORSO,
 } from './utils/items/equipGear';
 import {
+  formatPreloadPosition,
   getLewdPreload,
   listLewdPreloads,
+  preloadGenderLockLabel,
 } from './data/lewd/lewdPreloads';
+import type { StimExpressionFrame } from './utils/lewd/stimResponse';
+import { formatGiverResponseLog } from './utils/lewd/giverEngagement';
+import type { GiverResponsePacket } from './utils/lewd/giverEngagement';
+import {
+  applyNonHostileBondPreset,
+  listNonHostileBondPresets,
+  type NonHostileBondKind,
+} from './data/lewd/bondPresets';
 import type { Unit as DetailedUnit } from './types/characters';
 import type { ItemSlot } from './types/items';
 
-function cloneRecipientItems(unitId: string): Record<string, Item> {
+function cloneUnitItems(unitId: string): Record<string, Item> {
   const kit = getCombatCastInventory(unitId);
   return kit ? structuredClone(kit.items) : {};
 }
@@ -188,6 +204,32 @@ function channelLabel(ch: LewdChannel): string {
   const src =
     ch.source === 'reaction' ? 'rx·' : ch.source === 'npc' ? 'npc·' : '';
   return `${src}${ch.actorPart}:${ch.actionId}→${ch.targetPart}`;
+}
+
+/**
+ * Beat-header sight picture: current A vs arousal needed for the act to clear
+ * the readiness gate (so the band can be adequate/attuned instead of unready).
+ * Always shown (need 0 for light holds) so climb vs gate is readable every beat.
+ */
+function formatArousalGateNeedBit(result: {
+  encounter: { arousal: number };
+  arousalRequired?: number;
+  arousalEffectiveForGate?: number;
+  arousalSoftUnready?: boolean;
+  arousalHardBlocked?: boolean;
+}): string {
+  const need = Math.max(0, result.arousalRequired ?? 0);
+  const a = result.encounter.arousal;
+  const eff = result.arousalEffectiveForGate ?? a;
+  const have =
+    Math.abs(eff - a) > 0.6
+      ? `${a.toFixed(0)}~${eff.toFixed(0)}`
+      : a.toFixed(0);
+  const short =
+    need > 0.4 && (result.arousalHardBlocked || result.arousalSoftUnready)
+      ? ' short'
+      : '';
+  return ` · A${have}/need${need.toFixed(0)}${short}`;
 }
 
 const DEFAULT_PROACTIVE = 'unit_sain';
@@ -306,14 +348,25 @@ function Meter({
 function LewdLab() {
   const navigate = useNavigate();
   const cast = filterLewdAdults(listDetailedCharacters());
+  const combatHandoff = useMemo(() => readCombatLewdHandoff(), []);
 
-  const [proactiveId, setProactiveId] = useState(DEFAULT_PROACTIVE);
-  const [recipientId, setRecipientId] = useState(DEFAULT_RECIPIENT);
+  const [proactiveId, setProactiveId] = useState(
+    () => combatHandoff?.proactiveId ?? DEFAULT_PROACTIVE
+  );
+  const [recipientId, setRecipientId] = useState(
+    () => combatHandoff?.recipientId ?? DEFAULT_RECIPIENT
+  );
   const [proactive, setProactive] = useState<DetailedUnit | null>(() =>
-    cloneHydrated(DEFAULT_PROACTIVE)
+    cloneHydrated(combatHandoff?.proactiveId ?? DEFAULT_PROACTIVE)
   );
   const [recipient, setRecipient] = useState<DetailedUnit | null>(() =>
-    cloneHydrated(DEFAULT_RECIPIENT)
+    cloneHydrated(combatHandoff?.recipientId ?? DEFAULT_RECIPIENT)
+  );
+  const [combatHandoffBanner, setCombatHandoffBanner] = useState<string | null>(
+    () =>
+      combatHandoff
+        ? `From combat: ${combatHandoff.aggressorName} forced ${combatHandoff.victimName} into ${combatHandoff.forcedPostureLabel} (${combatHandoff.resolveKind}).`
+        : null
   );
 
   const [defaultDuration, setDefaultDuration] = useState<number>(
@@ -325,20 +378,44 @@ function LewdLab() {
   /** Wall-clock ms per game-second while stepping (real-time playback). */
   const [stepPaceMs, setStepPaceMs] = useState(1000);
   const stepRunIdRef = useRef(0);
-  const preloadList = listLewdPreloads();
-  const [preloadId, setPreloadId] = useState(preloadList[0]?.id ?? 'give_shoulder_rub');
-  const [preloadVariantId, setPreloadVariantId] = useState(
-    preloadList[0]?.defaultVariant ?? 'firm'
+  const preloadList = useMemo(
+    () =>
+      listLewdPreloads({
+        giverSex: proactive?.sex,
+        recipientSex: recipient?.sex,
+      }),
+    [proactive?.sex, recipient?.sex]
   );
-  const [itemsById, setItemsById] = useState<Record<string, Item>>(() =>
-    cloneRecipientItems(DEFAULT_RECIPIENT)
-  );
+  const [preloadId, setPreloadId] = useState('flirt_embrace_kiss_squeeze');
+  const [preloadVariantId, setPreloadVariantId] = useState('chaste');
 
-  const [encounter, setEncounter] = useState<EncounterArousalState>(() =>
-    createEncounterArousalState()
+  useEffect(() => {
+    if (preloadList.length === 0) return;
+    if (preloadList.some((p) => p.id === preloadId)) return;
+    const next = preloadList[0]!;
+    setPreloadId(next.id);
+    setPreloadVariantId(next.defaultVariant);
+  }, [preloadList, preloadId]);
+  const [itemsById, setItemsById] = useState<Record<string, Item>>(() =>
+    cloneUnitItems(combatHandoff?.recipientId ?? DEFAULT_RECIPIENT)
   );
+  /** Giver wardrobe — presentation / desire heat must not reuse recipient cloth. */
+  const [proactiveItemsById, setProactiveItemsById] = useState<
+    Record<string, Item>
+  >(() => cloneUnitItems(combatHandoff?.proactiveId ?? DEFAULT_PROACTIVE));
+
+  const [encounter, setEncounter] = useState<EncounterArousalState>(() => ({
+    ...createEncounterArousalState(),
+    posture: combatHandoff?.posture ?? 'standing',
+  }));
   const [proactiveEncounter, setProactiveEncounter] =
-    useState<EncounterArousalState>(() => createEncounterArousalState());
+    useState<EncounterArousalState>(() => ({
+      ...createEncounterArousalState(),
+      posture: combatHandoff?.posture ?? 'standing',
+    }));
+  /** Stim voice: private = raw need; discreetAudience = hide heat around others. */
+  const [expressionFrame, setExpressionFrame] =
+    useState<StimExpressionFrame>('private');
   const [relGraph, setRelGraph] = useState<RelationshipGraph>(() =>
     buildCastRelationshipGraph(listDetailedCharacters())
   );
@@ -364,11 +441,15 @@ function LewdLab() {
   /** Orgasm → orifice clench overlay (role-flipped resolve). */
   const [reactionsEnabled, setReactionsEnabled] = useState(true);
   /** Lab seed: scene starts with anal plug held (elevated dilation). */
-  const [analPlugSeed, setAnalPlugSeed] = useState(false);
+  /** Off | S (thumb) | M (tip) | L (avg shaft). */
+  const [analPlugBand, setAnalPlugBand] = useState<'off' | 'S' | 'M' | 'L'>(
+    'off'
+  );
 
   useEffect(() => {
     setProactive(cloneHydrated(proactiveId));
     setProactiveEncounter(createEncounterArousalState());
+    setProactiveItemsById(cloneUnitItems(proactiveId));
   }, [proactiveId]);
 
   useEffect(() => {
@@ -378,13 +459,18 @@ function LewdLab() {
       cloned.sex === 'F' ? ensureAnalBaselineSlick(cloned) : cloned;
     setRecipient(next);
     let enc = createEncounterArousalState();
-    if (analPlugSeed && next.sex === 'F') {
-      enc = writeOrificePlayToEncounter(enc, seedAnalPlug(enc.orificePlay));
+    if (analPlugBand !== 'off' && next.sex === 'F') {
+      enc = writeOrificePlayToEncounter(
+        enc,
+        seedAnalPlug(enc.orificePlay, {
+          sizeClass: ANAL_PLUG_SIZE_CLASS[analPlugBand],
+        })
+      );
     }
     setEncounter(enc);
-    setItemsById(cloneRecipientItems(recipientId));
+    setItemsById(cloneUnitItems(recipientId));
     setFantasyMemoryId('none');
-  }, [recipientId, analPlugSeed]);
+  }, [recipientId, analPlugBand]);
 
   useEffect(() => {
     if (labMode !== 'solo' || !recipient) return;
@@ -494,7 +580,62 @@ function LewdLab() {
 
   const pushLog = (line: string) => {
     const stamped = `[${new Date().toLocaleTimeString()}] ${line}`;
-    setLog((prev) => [stamped, ...prev].slice(0, 50));
+    setLog((prev) => [stamped, ...prev].slice(0, 80));
+  };
+
+  /** Blank spacer between beat groups (newest-first log). */
+  const pushLogGap = () => {
+    setLog((prev) => (prev[0] === '' ? prev : ['', ...prev].slice(0, 80)));
+  };
+
+  /**
+   * One stamped multi-line entry: beat context + recv / give responses, then a gap.
+   */
+  const pushBeatResponseLog = (
+    beatHeader: string,
+    opts: {
+      recv?: NonNullable<
+        import('./utils/lewd/resolveLewdMove').LewdMoveResult['stimResponse']
+      > | null;
+      give?: GiverResponsePacket | null;
+      embNote?: string | null;
+    }
+  ) => {
+    const lines: string[] = [
+      `[${new Date().toLocaleTimeString()}] ${beatHeader}`,
+    ];
+    const sr = opts.recv;
+    if (sr) {
+      const drivers =
+        `A${(sr.drivers.arousal01 * 100).toFixed(0)} ` +
+        `P${(sr.drivers.partner01 * 100).toFixed(0)} ` +
+        `Act${(sr.drivers.act01 * 100).toFixed(0)} ` +
+        `V${(sr.drivers.valence01 * 100).toFixed(0)}`;
+      const protest =
+        sr.protestTier !== 'none'
+          ? ` · protest ${sr.protestTier} (${(sr.drivers.protest01 * 100).toFixed(0)}% depth${(sr.drivers.actDepth01 * 100).toFixed(0)})`
+          : '';
+      const frame =
+        sr.orientationFrame === 'teaseClose'
+          ? ' · tease:close'
+          : sr.orientationFrame === 'teaseDistant'
+            ? ' · tease:distant'
+            : '';
+      const expr =
+        sr.expressionFrame === 'discreetAudience' ? ' · expr:discreet' : '';
+      const emb = opts.embNote ? ` · ${opts.embNote}` : '';
+      lines.push(
+        `recv · ${sr.subjectName} [${sr.valenceBand}/${sr.intensityBand}] ${drivers}${protest}${frame}${expr}${emb}`,
+        `  action: ${sr.action}`,
+        `  motion: ${sr.motion}`,
+        `  voice: ${sr.voice}`
+      );
+    }
+    if (opts.give) {
+      lines.push(...formatGiverResponseLog(opts.give).split('\n'));
+    }
+    const block = lines.join('\n');
+    setLog((prev) => [block, '', ...prev].slice(0, 80));
   };
 
   const syncRecipientGear = () => {
@@ -579,73 +720,14 @@ function LewdLab() {
     );
   };
 
-  const applyBondPreset = (kind: 'cold' | 'warm' | 'lovers') => {
+  const applyBondPreset = (kind: NonHostileBondKind) => {
     if (!proactive || !recipient) return;
-    setRelGraph((prev) => {
-      let g = ensureBidirectional(prev, proactive, recipient);
-      const presets = {
-        cold: {
-          trust: 25,
-          affection: 20,
-          desire: 5,
-          familiarity: 10,
-          respect: 40,
-          warmth: 0,
-          desireHeat: 0,
-          hurt: 0,
-          suspicion: 15,
-        },
-        warm: {
-          /** Affectionate / dating — kiss & breast OK; groin still budget-gated. */
-          trust: 68,
-          affection: 70,
-          desire: 28,
-          familiarity: 50,
-          respect: 62,
-          warmth: 35,
-          desireHeat: 12,
-          hurt: 0,
-          suspicion: 0,
-        },
-        lovers: {
-          /** Deep relational intimacy — Desire unlocks genital budget. */
-          trust: 88,
-          affection: 90,
-          desire: 78,
-          familiarity: 80,
-          respect: 78,
-          warmth: 55,
-          desireHeat: 48,
-          hurt: 0,
-          suspicion: 0,
-        },
-      } as const;
-      const p = presets[kind];
-      const ltVals: [LongTermRelationshipId, number][] = [
-        ['trust', p.trust],
-        ['affection', p.affection],
-        ['desire', p.desire],
-        ['familiarity', p.familiarity],
-        ['respect', p.respect],
-      ];
-      for (const [id, val] of ltVals) {
-        g = setLongTerm(g, recipient, proactive, id, val);
-        const mirror = Math.round(val * 0.9);
-        // soft-cap applies inside setLongTerm for desire
-        g = setLongTerm(g, proactive, recipient, id, mirror);
-      }
-      const stVals: [ShortTermRelationshipId, number][] = [
-        ['warmth', p.warmth],
-        ['desireHeat', p.desireHeat],
-        ['hurt', p.hurt],
-        ['suspicion', p.suspicion],
-      ];
-      for (const [id, val] of stVals) {
-        g = setShortTerm(g, recipient, proactive, id, val);
-        g = setShortTerm(g, proactive, recipient, id, Math.round(val * 0.85));
-      }
-      return g;
-    });
+    setRelGraph((prev) =>
+      applyNonHostileBondPreset(prev, recipient, proactive, kind, {
+        mirrorLt: 0.9,
+        mirrorSt: 0.85,
+      })
+    );
     pushLog(`Bond preset “${kind}” applied (${recipient.name}→${proactive.name}).`);
   };
 
@@ -909,6 +991,7 @@ function LewdLab() {
     let localRecipient = recipient;
     let localProactive = proactive;
     let localItems = itemsById;
+    let localProactiveItems = proactiveItemsById;
     let localRelGraph = relGraph;
     let steps = 0;
     const maxSteps = 120;
@@ -958,6 +1041,9 @@ function LewdLab() {
                   proactiveEncounter: localProEncounter,
                   relationships: localRelGraph,
                   itemsById: localItems,
+                  proactiveItemsById: localProactiveItems,
+                  unitsById: unitsByIdForFantasy(),
+                  expressionFrame,
                 })
               : null;
 
@@ -1014,7 +1100,11 @@ function LewdLab() {
               encounter: localProEncounter,
               proactiveEncounter: localEncounter,
               relationships: localRelGraph,
-              itemsById: localItems,
+              // Role-flip: penetrator is recipient — use their wardrobe for barriers/presentation.
+              itemsById: localProactiveItems,
+              proactiveItemsById: localItems,
+              unitsById: unitsByIdForFantasy(),
+              expressionFrame,
             });
             // Flipped: rx.encounter = original proactive (penetrator receiving clench).
             localProEncounter = rx.encounter;
@@ -1104,8 +1194,8 @@ function LewdLab() {
                 (c) => `rx·${c.actionId}:${c.remainingSeconds ?? 0}`
               ),
             ];
-            pushLog(
-              `t+${steps}s: ${result.band.toUpperCase()} · A ${result.encounter.arousal.toFixed(0)} E ${result.encounter.edge.toFixed(0)}${
+            const beatSummary =
+              `t+${steps}s: ${result.band.toUpperCase()} · A ${result.encounter.arousal.toFixed(0)} E ${result.encounter.edge.toFixed(0)}${formatArousalGateNeedBit(result)}${
                 result.lubricationNote ? ` · ${result.lubricationNote}` : ''
               }${
                 result.desireHeatNote ? ` · ${result.desireHeatNote}` : ''
@@ -1117,8 +1207,22 @@ function LewdLab() {
                 result.partnerDrip01 && result.partnerDrip01 > 0.002
                   ? ` · partner drip ${(result.partnerDrip01 * 100).toFixed(0)}%`
                   : ''
-              } · rem ${remBits.join(' ')}`
-            );
+              } · rem ${remBits.join(' ')}`;
+            if (result.stimResponse || result.giverResponse) {
+              const actBit =
+                [
+                  ...playerActive.map((c) => channelLabel(c)),
+                  ...stillRx.map((c) => channelLabel(c)),
+                ].join(' + ') || 'idle';
+              pushBeatResponseLog(`${beatSummary}\n  doing: ${actBit}`, {
+                recv: result.stimResponse,
+                give: result.giverResponse,
+                embNote: result.embarrassmentNote,
+              });
+            } else {
+              pushLog(beatSummary);
+              pushLogGap();
+            }
             if (
               result.orificeComfortNote &&
               (result.orificeComfortBand === 'forcing' ||
@@ -1225,9 +1329,13 @@ function LewdLab() {
 
     const runId = ++stepRunIdRef.current;
     setIsStepping(true);
+    const posLine = formatPreloadPosition(expanded.position);
     const header = `Preload ${expanded.preloadId}/${expanded.variantId} (${expanded.totalSeconds}s, ${expanded.phases.length} phases)`;
     setStepPauseNote(`Playing preload… ${expanded.variantLabel}`);
     pushLog(`Begin ${header} — ${stepPaceMs}ms / game-second.`);
+    if (posLine) {
+      pushLog(`Position · ${posLine}`);
+    }
     pushLog(
       `Preload phase 1/${expanded.phases.length}: ${expanded.phases[0]!.label}`
     );
@@ -1237,6 +1345,7 @@ function LewdLab() {
     let localRecipient = recipient;
     let localProactive = proactive;
     let localItems = itemsById;
+    let localProactiveItems = proactiveItemsById;
     let localRelGraph = relGraph;
     let steps = 0;
     const maxSteps = 180;
@@ -1274,6 +1383,9 @@ function LewdLab() {
             proactiveEncounter: localProEncounter,
             relationships: localRelGraph,
             itemsById: localItems,
+            proactiveItemsById: localProactiveItems,
+            unitsById: unitsByIdForFantasy(),
+            expressionFrame,
           });
           localEncounter = result.encounter;
           localProEncounter = result.proactiveEncounter;
@@ -1287,6 +1399,7 @@ function LewdLab() {
           }
           steps += 1;
           setItemsById({ ...localItems });
+          setProactiveItemsById({ ...localProactiveItems });
 
           localChannels = localChannels.map((c) => {
             const rem = c.remainingSeconds ?? 0;
@@ -1302,12 +1415,31 @@ function LewdLab() {
           setStepPauseNote(
             `Preload t+${steps}s · ${phase.label} (${phaseIndex + 1}/${expanded.phases.length}) · A ${result.encounter.arousal.toFixed(0)} E ${result.encounter.edge.toFixed(0)}`
           );
-          if (steps === 1 || steps % 5 === 0 || result.climaxed || result.ruined) {
-            pushLog(
-              `t+${steps}s [${phase.label}]: ${result.band.toUpperCase()} · A ${result.encounter.arousal.toFixed(0)} E ${result.encounter.edge.toFixed(0)} · mind ${(result.encounter.discomfortPsych ?? 0).toFixed(0)}${
-                result.lubricationNote ? ` · ${result.lubricationNote}` : ''
-              }`
-            );
+          const logResponseEveryTick = expanded.totalSeconds <= 20;
+          const logMeterSample =
+            steps === 1 || steps % 5 === 0 || result.climaxed || result.ruined;
+          const logResponse =
+            !!result.stimResponse &&
+            (logResponseEveryTick ||
+              steps === 1 ||
+              steps % 3 === 0 ||
+              result.climaxed);
+          const beatSummary =
+            `t+${steps}s [${phase.label}]: ${result.band.toUpperCase()} · A ${result.encounter.arousal.toFixed(0)} E ${result.encounter.edge.toFixed(0)}${formatArousalGateNeedBit(result)} · mind ${(result.encounter.discomfortPsych ?? 0).toFixed(0)}${
+              result.lubricationNote ? ` · ${result.lubricationNote}` : ''
+            }`;
+          if (
+            (logResponse && result.stimResponse) ||
+            (logMeterSample && result.giverResponse)
+          ) {
+            pushBeatResponseLog(beatSummary, {
+              recv: logResponse ? result.stimResponse : null,
+              give: result.giverResponse,
+              embNote: result.embarrassmentNote,
+            });
+          } else if (logMeterSample) {
+            pushLog(beatSummary);
+            pushLogGap();
           }
 
           const phaseDone = localChannels.every((c) => (c.remainingSeconds ?? 0) <= 0);
@@ -1409,8 +1541,13 @@ function LewdLab() {
       ...createEncounterArousalState(),
       posture,
     };
-    if (analPlugSeed && recipient?.sex === 'F') {
-      enc = writeOrificePlayToEncounter(enc, seedAnalPlug(enc.orificePlay));
+    if (analPlugBand !== 'off' && recipient?.sex === 'F') {
+      enc = writeOrificePlayToEncounter(
+        enc,
+        seedAnalPlug(enc.orificePlay, {
+          sizeClass: ANAL_PLUG_SIZE_CLASS[analPlugBand],
+        })
+      );
     }
     setEncounter(enc);
     setProactiveEncounter({
@@ -1436,7 +1573,7 @@ function LewdLab() {
     }
     pushLog(
       `Encounter meters reset (recipient + proactive) · posture ${posture}${
-        analPlugSeed ? ' · anal plug seeded' : ''
+        analPlugBand !== 'off' ? ` · anal plug ${analPlugBand}` : ''
       }.`
     );
   };
@@ -1526,6 +1663,29 @@ function LewdLab() {
             ? 'Solo masturbation — dampened self-stim; fantasy from erotic memory restores mental heat.'
             : 'Encounter sandbox — player drives the proactive partner. Wrong intensity / region / intimacy should be able to spoil the beat.'}
         </p>
+        {combatHandoffBanner ? (
+          <div
+            style={{
+              margin: '12px auto 0',
+              maxWidth: 640,
+              padding: '8px 12px',
+              borderRadius: 8,
+              border: '1px solid rgba(244,114,182,0.45)',
+              background: 'rgba(244,114,182,0.12)',
+              fontSize: 13,
+              textAlign: 'left',
+            }}
+          >
+            {combatHandoffBanner}{' '}
+            <button
+              type="button"
+              style={{ ...navBtn, padding: '2px 8px', fontSize: 11 }}
+              onClick={() => setCombatHandoffBanner(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
         <div
           style={{
             display: 'inline-flex',
@@ -1578,16 +1738,21 @@ function LewdLab() {
           {labMode === 'partnered' && recipient?.sex === 'F' ? (
             <button
               type="button"
-              onClick={() => setAnalPlugSeed((v) => !v)}
+              onClick={() =>
+                setAnalPlugBand((v) =>
+                  v === 'off' ? 'S' : v === 'S' ? 'M' : v === 'M' ? 'L' : 'off'
+                )
+              }
               style={{
                 ...navBtn,
-                background: analPlugSeed
-                  ? 'rgba(251,146,60,0.3)'
-                  : 'transparent',
+                background:
+                  analPlugBand !== 'off'
+                    ? 'rgba(251,146,60,0.3)'
+                    : 'transparent',
               }}
-              title="Seed encounter with held anal plug (elevated starting dilation)"
+              title="Cycle held anal plug: off → S (thumb) → M (tip) → L (avg shaft)"
             >
-              Anal plug {analPlugSeed ? 'seeded' : 'off'}
+              Anal plug {analPlugBand === 'off' ? 'off' : analPlugBand}
             </button>
           ) : null}
         </div>
@@ -1960,15 +2125,17 @@ function LewdLab() {
             </p>
           ) : null}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-            <button type="button" style={smallBtn} onClick={() => applyBondPreset('cold')}>
-              Cold
-            </button>
-            <button type="button" style={smallBtn} onClick={() => applyBondPreset('warm')}>
-              Warm
-            </button>
-            <button type="button" style={smallBtn} onClick={() => applyBondPreset('lovers')}>
-              Lovers
-            </button>
+            {listNonHostileBondPresets().map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                title={p.blurb}
+                style={smallBtn}
+                onClick={() => applyBondPreset(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
             <span style={{ opacity: 0.4, fontSize: 11, alignSelf: 'center' }}>· recv BAC</span>
             <button type="button" style={smallBtn} onClick={() => applyRecipientBac(0)}>
               Sober
@@ -2442,6 +2609,9 @@ function LewdLab() {
                       >
                         <option value="standing">Standing — thigh run possible</option>
                         <option value="seated">Seated — pool on seat</option>
+                        <option value="kneeling">
+                          Kneeling — thigh runoff (not seat pool)
+                        </option>
                         <option value="lying">Lying — pool on seat</option>
                         <option value="handsKnees">
                           Hands &amp; knees — runoff toward knees
@@ -2451,6 +2621,37 @@ function LewdLab() {
                         </option>
                         <option value="mounted">
                           Mounted / cowgirl — partner crotch drip
+                        </option>
+                      </select>
+                    </label>
+                    <label
+                      style={{
+                        fontSize: 11,
+                        opacity: 0.7,
+                        display: 'block',
+                        marginBottom: 8,
+                      }}
+                    >
+                      Expression (stim voice)
+                      <select
+                        value={expressionFrame}
+                        onChange={(e) =>
+                          setExpressionFrame(
+                            e.target.value as StimExpressionFrame
+                          )
+                        }
+                        style={{
+                          ...selectStyle,
+                          marginTop: 3,
+                          display: 'block',
+                          width: '100%',
+                        }}
+                      >
+                        <option value="private">
+                          Private — free to show need
+                        </option>
+                        <option value="discreetAudience">
+                          Discreet — hide heat (audience nearby)
                         </option>
                       </select>
                     </label>
@@ -2940,7 +3141,8 @@ function LewdLab() {
                 ? requiredArousalForAct(
                     actionDef.intimacy,
                     bit.intimacy,
-                    bit.sensitivity
+                    bit.sensitivity,
+                    { bondEase01: coaxAffinity }
                   )
                 : 0;
             const intensityWarpPreview = (() => {
@@ -3054,10 +3256,44 @@ function LewdLab() {
                 {bit && prefs ? (
                   <div style={{ fontSize: 11, opacity: 0.65, marginBottom: 8, lineHeight: 1.4 }}>
                     {bit.name}
+                    {' '}
+                    · pref {preferenceCaption(
+                      effectivePreferenceForPart(
+                        recipient,
+                        ch.targetPart,
+                        prefs.preference ?? 5
+                      )
+                    )}
+                    {(() => {
+                      const eff = effectivePreferenceForPart(
+                        recipient,
+                        ch.targetPart,
+                        prefs.preference ?? 5
+                      );
+                      const authored = prefs.preference ?? 5;
+                      const trust = getCoaxTrustLedger(recipient, 'anal').trust01;
+                      return (
+                        <>
+                          {Math.abs(eff - authored) > 0.05 ? (
+                            <span style={{ opacity: 0.85 }}>
+                              {' '}
+                              (authored {authored.toFixed(1)}
+                              {trust > 0.01
+                                ? ` · coax ${trust.toFixed(2)}`
+                                : ''}
+                              )
+                            </span>
+                          ) : null}
+                          {eff < 5 ? (
+                            <span style={{ color: '#fda4af' }}> · psych debt</span>
+                          ) : null}
+                        </>
+                      );
+                    })()}
                     {intensityWarpPreview ? (
                       <>
                         {' '}
-                        · prefInt {intensityWarpPreview.basePreferred.toFixed(1)}→
+                        · sweet spot {intensityWarpPreview.basePreferred.toFixed(1)}→
                         {intensityWarpPreview.preferredNow.toFixed(1)}
                         {' '}
                         (heat {(intensityWarpPreview.heat01 * 100).toFixed(0)}% · span +
@@ -3066,11 +3302,11 @@ function LewdLab() {
                     ) : (
                       <>
                         {' '}
-                        · prefInt {prefs.prefIntensity}
+                        · sweet spot {prefs.prefIntensity}
                       </>
                     )}
                     {' '}
-                    · max {prefs.maxIntensity} · ero {ero.toFixed(2)} · soft cap ~
+                    · ceiling {prefs.maxIntensity} · ero {ero.toFixed(2)} · soft cap ~
                     {arousalSoftCapForErogenous(ero).toFixed(0)} · needs arousal ≥
                     {needA.toFixed(0)}
                     {encounter.arousal < needA ? (
@@ -3081,8 +3317,33 @@ function LewdLab() {
                     ) : null}
                   </div>
                 ) : null}
-                <label style={{ fontSize: 11, opacity: 0.75, display: 'block', marginBottom: 8 }}>
-                  Intensity {ch.intensity}
+                <label
+                  style={{ fontSize: 11, opacity: 0.75, display: 'block', marginBottom: 8 }}
+                  title={intensityFlavorFor(ch.intensity).gloss}
+                >
+                  Intensity {intensityFlavorCaption(ch.intensity)}
+                  {prefs ? (
+                    <span style={{ opacity: 0.85 }}>
+                      {ch.intensity > (prefs.maxIntensity ?? 10) ? (
+                        <span style={{ color: '#fda4af' }}> · over ceiling</span>
+                      ) : intensityWarpPreview &&
+                        Math.abs(
+                          ch.intensity - intensityWarpPreview.preferredNow
+                        ) <= LEWD_TUNING.attunedIntensitySlop ? (
+                        <span style={{ color: '#86efac' }}> · on sweet spot</span>
+                      ) : intensityWarpPreview &&
+                        ch.intensity >
+                          intensityWarpPreview.preferredNow +
+                            LEWD_TUNING.attunedIntensitySlop ? (
+                        <span> · above preferred</span>
+                      ) : intensityWarpPreview &&
+                        ch.intensity <
+                          intensityWarpPreview.preferredNow -
+                            LEWD_TUNING.attunedIntensitySlop ? (
+                        <span> · below preferred</span>
+                      ) : null}
+                    </span>
+                  ) : null}
                   <input
                     type="range"
                     min={LEWD_TUNING.intensityMin}
@@ -3197,21 +3458,29 @@ function LewdLab() {
                 }}
                 style={{ ...selectStyle, marginTop: 3 }}
               >
-                {preloadList.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
+                {preloadList.map((p) => {
+                  const lock = preloadGenderLockLabel(p);
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                      {lock ? ` (${lock})` : ''}
+                    </option>
+                  );
+                })}
               </select>
             </label>
             {(() => {
               const def = getLewdPreload(preloadId);
               if (!def) return null;
               const expanded = expandPreload(preloadId, preloadVariantId);
+              const lock = preloadGenderLockLabel(def);
+              const posLine = formatPreloadPosition(def.position);
               return (
                 <>
                   <p style={{ margin: '0 0 8px', fontSize: 12, opacity: 0.8, lineHeight: 1.4 }}>
                     {def.blurb}
+                    {lock ? ` · lock ${lock}` : ' · any pair'}
+                    {posLine ? ` · ${posLine}` : ''}
                     {expanded
                       ? ` · ${expanded.phases.length} phases · ~${expanded.totalSeconds}s`
                       : ''}
@@ -3377,11 +3646,22 @@ function LewdLab() {
             {log.length === 0 ? (
               <span style={{ opacity: 0.5 }}>No moves yet.</span>
             ) : (
-              log.map((line, i) => (
-                <div key={`${i}-${line.slice(0, 24)}`} style={{ marginBottom: 8 }}>
-                  {line}
-                </div>
-              ))
+              log.map((line, i) =>
+                line === '' ? (
+                  <div
+                    key={`gap-${i}`}
+                    style={{ height: 12, borderBottom: '1px solid rgba(244,114,182,0.15)', margin: '4px 0 10px' }}
+                    aria-hidden
+                  />
+                ) : (
+                  <div
+                    key={`${i}-${line.slice(0, 24)}`}
+                    style={{ marginBottom: 8, whiteSpace: 'pre-wrap' }}
+                  >
+                    {line}
+                  </div>
+                )
+              )
             )}
           </div>
         </section>

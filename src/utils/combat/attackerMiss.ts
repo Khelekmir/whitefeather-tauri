@@ -1,6 +1,8 @@
+import type { AttackTargetKey } from '../../data/combat/attackTargets';
 import type { Unit as DetailedUnit } from '../../types/characters';
 import type { Item } from '../../types/items';
 import { COMBAT_TUNING } from './combatTuning';
+import { fightingStyleAimMissMod } from './pickCounterAim';
 import { calcRhythmCompetence } from './rhythmCompetence';
 import { roundToThousandths } from './penalties';
 
@@ -10,12 +12,17 @@ import { roundToThousandths } from './penalties';
  *
  * competence 0    → missChanceMax
  * competence 1.25 → missChanceMin
+ *
+ * Optional `aim` adds fighting-style boon/bane (still clamped to miss min/max).
  */
 export function calcAttackerMissChance(
   attacker: DetailedUnit,
   weaponType: string,
-  itemsById?: Record<string, Item>
-): { chance: number; competence: number } {
+  itemsById?: Record<string, Item>,
+  aim?: AttackTargetKey,
+  /** Extra miss from unarmed kind (kick clumsier than knee/punch). */
+  missChanceAdd = 0
+): { chance: number; competence: number; styleAimMod: number } {
   const t = COMBAT_TUNING.attackerMiss;
   const strike = attacker.combatStats.currentStance.strike;
   const { competence } = calcRhythmCompetence(attacker, weaponType, strike, {
@@ -24,12 +31,16 @@ export function calcAttackerMissChance(
   const c = Math.max(0, Math.min(1.25, competence));
   // High competence → low miss; lerp max → min across 0..1.25
   const tNorm = c / 1.25;
-  const chance = roundToThousandths(
-    t.missChanceMax + (t.missChanceMin - t.missChanceMax) * tNorm
-  );
+  let chance =
+    t.missChanceMax + (t.missChanceMin - t.missChanceMax) * tNorm;
+  const styleAimMod = aim
+    ? fightingStyleAimMissMod(attacker.combatStats.fightingStyleId, aim)
+    : 0;
+  chance = roundToThousandths(chance + styleAimMod + missChanceAdd);
   return {
     chance: Math.max(t.missChanceMin, Math.min(t.missChanceMax, chance)),
     competence: roundToThousandths(c),
+    styleAimMod,
   };
 }
 
@@ -37,12 +48,22 @@ export function rollAttackerMiss(
   attacker: DetailedUnit,
   weaponType: string,
   rng: () => number = Math.random,
-  itemsById?: Record<string, Item>
-): { missed: boolean; chance: number; roll: number; competence: number } {
-  const { chance, competence } = calcAttackerMissChance(
+  itemsById?: Record<string, Item>,
+  aim?: AttackTargetKey,
+  missChanceAdd = 0
+): {
+  missed: boolean;
+  chance: number;
+  roll: number;
+  competence: number;
+  styleAimMod: number;
+} {
+  const { chance, competence, styleAimMod } = calcAttackerMissChance(
     attacker,
     weaponType,
-    itemsById
+    itemsById,
+    aim,
+    missChanceAdd
   );
   const roll = rng();
   return {
@@ -50,5 +71,6 @@ export function rollAttackerMiss(
     chance,
     roll: roundToThousandths(roll),
     competence,
+    styleAimMod,
   };
 }

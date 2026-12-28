@@ -6,38 +6,96 @@ import { LEWD_TUNING as T } from './lewdTuning';
 
 export type ArousalReadiness = 'ok' | 'softUnready' | 'hardUnready';
 
+export interface RequiredArousalOpts {
+  /**
+   * Bond affinity 0–1 (typically loverCoaxAffinity01).
+   * Softens needA for lovers; intimacy budget still gates permission.
+   */
+  bondEase01?: number;
+}
+
+function clamp01(n: number): number {
+  return Math.max(0, Math.min(1, n));
+}
+
+/**
+ * Catalog intimacy → 0–1 depth for softCap-fraction readiness.
+ * Kiss/hold ~0; fingerProbe/thrust ~0.8–1.
+ */
+export function arousalActDepth01(
+  actionIntimacy: number,
+  targetIntimacy: number
+): number {
+  const G = T.arousalGate;
+  const actSpan = Math.max(1e-6, G.deepActIntimacy - G.softActIntimacy);
+  const tgtSpan = Math.max(
+    1e-6,
+    G.deepTargetIntimacy - G.targetIntimacyBonusStart
+  );
+  const actDepth = clamp01((actionIntimacy - G.softActIntimacy) / actSpan);
+  const tgtDepth = clamp01(
+    (targetIntimacy - G.targetIntimacyBonusStart) / tgtSpan
+  );
+  return clamp01(
+    actDepth * G.depthActWeight + tgtDepth * G.depthTargetWeight
+  );
+}
+
+/** Bond affinity → multiplier on required arousal (lovers lower). */
+export function bondArousalEaseMult(bondEase01 = 0): number {
+  const E = T.arousalGate.bondEase;
+  const ease = E.easeSpan * clamp01(bondEase01);
+  return Math.max(E.minMult, Math.min(E.maxMult, 1 - ease));
+}
+
+/**
+ * SoftSlack used for readiness bands. Orifice acts get a wider softUnready
+ * window so tip-adjacent heat can be reluctant-but-possible.
+ */
+export function arousalSoftSlackForAct(isOrificeAccess = false): number {
+  const G = T.arousalGate;
+  return G.softSlack + (isOrificeAccess ? G.orificeSoftSlackExtra : 0);
+}
+
 /**
  * How much arousal the recipient needs before this act/target feels welcome.
- * Light kisses/holds → ~0; deep penetration / intense genital → high 60s–70s.
  *
- * When `targetCatalogSensitivity` is provided, required is clamped so the act
- * cannot demand more meter than the zone’s soft-cap can sustain
- * (`softCap − softSlack`). Prevents kissTongue-on-mouth style traps where
- * intimacy math asks for ~56 but the zone caps ~44.
+ * SoftCap-fraction model: need tracks what the zone can sustain (tip plateau
+ * ~45–56), not a 100-cap ladder. Bond ease lowers need for lovers; intimacy
+ * budget still decides whether the partner is allowed at all.
  */
 export function requiredArousalForAct(
   actionIntimacy: number,
   targetIntimacy: number,
-  targetCatalogSensitivity?: number
+  targetCatalogSensitivity?: number,
+  opts?: RequiredArousalOpts
 ): number {
   const G = T.arousalGate;
-  const fromAct =
-    Math.max(0, actionIntimacy - G.softActIntimacy) * G.arousalPerActIntimacy;
-  const fromTarget =
-    Math.max(0, targetIntimacy - G.targetIntimacyBonusStart) *
-    G.arousalPerTargetIntimacy;
-  let required = Math.min(G.maxRequired, fromAct + fromTarget);
-
-  if (targetCatalogSensitivity != null && targetCatalogSensitivity > 0) {
-    const softCap = arousalSoftCapForErogenous(
-      erogenousRank(targetCatalogSensitivity)
-    );
-    // Leave room so “ok” at the ceiling isn’t instantly soft-unready on a dip.
-    const sustainMax = Math.max(0, softCap - G.softSlack);
-    required = Math.min(required, sustainMax);
+  const depth01 = arousalActDepth01(actionIntimacy, targetIntimacy);
+  if (depth01 <= 1e-6 && actionIntimacy <= G.softActIntimacy) {
+    return 0;
   }
 
-  return required;
+  let softCap = G.fallbackSoftCap;
+  if (targetCatalogSensitivity != null && targetCatalogSensitivity > 0) {
+    softCap = arousalSoftCapForErogenous(
+      erogenousRank(targetCatalogSensitivity)
+    );
+  }
+
+  const shaped = Math.pow(depth01, G.depthCurve);
+  const fraction =
+    G.softCapFractionMin +
+    (G.softCapFractionMax - G.softCapFractionMin) * shaped;
+  let required = softCap * fraction;
+
+  required *= bondArousalEaseMult(opts?.bondEase01 ?? 0);
+
+  // Leave room so “ok” at the ceiling isn’t instantly soft-unready on a dip.
+  const sustainMax = Math.max(0, softCap - G.softSlack);
+  required = Math.min(G.maxRequired, required, sustainMax);
+
+  return Math.max(0, required);
 }
 
 /**
@@ -80,7 +138,12 @@ export function effectiveArousalForGate(
 export function evaluateArousalReadiness(
   currentArousal: number,
   required: number,
-  opts?: { climaxCount?: number; receptivity?: number }
+  opts?: {
+    climaxCount?: number;
+    receptivity?: number;
+    /** Override softSlack (e.g. orifice extra). */
+    softSlack?: number;
+  }
 ): ArousalReadiness {
   if (required <= 0.5) return 'ok';
   const effective = effectiveArousalForGate(
@@ -88,7 +151,8 @@ export function evaluateArousalReadiness(
     opts?.climaxCount ?? 0,
     opts?.receptivity ?? 1
   );
+  const slack = opts?.softSlack ?? T.arousalGate.softSlack;
   if (effective >= required) return 'ok';
-  if (effective >= required - T.arousalGate.softSlack) return 'softUnready';
+  if (effective >= required - slack) return 'softUnready';
   return 'hardUnready';
 }

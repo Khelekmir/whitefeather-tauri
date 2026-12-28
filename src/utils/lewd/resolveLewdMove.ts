@@ -56,11 +56,22 @@ import {
   type OrificeComfortBand,
 } from './orificeComfort';
 import {
+  addOrificeEncounters,
+  practiceSecondsToEncounters,
+} from './orificePractice';
+import { applyAnalCoaxTrustBeat } from './coaxTrust';
+import {
   ensureAnalBaselineSlick,
   readOrificePlayFromEncounter,
   writeOrificePlayToEncounter,
 } from './orificePlayState';
 import { blendOrificeSlick } from './orificeSlick';
+import {
+  addTechniqueSessions,
+  techniqueKeyForGiverChannel,
+  techniqueSecondsToSessions,
+  type LewdExperienceKey,
+} from './sexualTechnique';
 import { bandOutcome, outcomeLabel, type LewdOutcomeBand } from './outcomes';
 import { hormonesForUnit } from './ovulationCycle';
 import {
@@ -74,8 +85,21 @@ import {
 } from './painPsych';
 import { evaluateProactivePush } from './proactiveGiver';
 import { accrueVaginalSecretion } from './vaginalSecretion';
+import {
+  buildStimResponse,
+  teaseEmbarrassmentDelta,
+  type StimExpressionFrame,
+  type StimResponsePacket,
+} from './stimResponse';
+import {
+  buildGiverResponse,
+  type GiverResponsePacket,
+} from './giverEngagement';
+import { nudgeEmotions } from '../social/emotionState';
 
 export type { LewdChannel } from './lewdChannels';
+export type { StimExpressionFrame, StimResponsePacket } from './stimResponse';
+export type { GiverResponsePacket } from './giverEngagement';
 
 export interface LewdChannelsInput {
   proactive: DetailedUnit;
@@ -87,8 +111,17 @@ export interface LewdChannelsInput {
   /** Proactive (giver) encounter meters. */
   proactiveEncounter?: EncounterArousalState;
   relationships?: RelationshipGraph;
-  /** Item bank for clothing barriers / displace (mutated when displacing). */
+  /** Recipient item bank for clothing barriers / displace / presentation. */
   itemsById?: Record<string, import('../../types/items').Item>;
+  /** Proactive (giver) wardrobe for clothing presentation (effective allure). */
+  proactiveItemsById?: Record<string, import('../../types/items').Item>;
+  /** Cast map for exclusive interest third-party cool/guilt. */
+  unitsById?: Record<string, DetailedUnit>;
+  /**
+   * Stim presentation: private (raw) vs discreetAudience (hide heat).
+   * Default private when omitted.
+   */
+  expressionFrame?: StimExpressionFrame;
 }
 
 /** @deprecated single-channel shape — prefer LewdChannelsInput */
@@ -157,6 +190,8 @@ export interface LewdMoveResult {
   /** Recipient disinclination hold on the giver. */
   partnerHold: 'ok' | 'soft' | 'hard';
   partnerSlack: number;
+  partnerBudget: number;
+  partnerNeed: number;
   /** Primary / worst channel prefs for lab display. */
   preference: number;
   preferredIntensity: number;
@@ -182,6 +217,21 @@ export interface LewdMoveResult {
   /** Recipient→proactive desireHeat gained (softCap-clamped). */
   desireHeatDelta: number;
   desireHeatNote: string | null;
+  /** Anal coax-trust ledger note this beat (credit / freeze / setback). */
+  coaxTrustNote: string | null;
+  /** Recipient Action / Motion / Voice for this beat (Phase A). */
+  stimResponse: StimResponsePacket | null;
+  /**
+   * Proactive giver engagement: always quantified; flavor only for
+   * hesitant / reluctant (not hard labOnly).
+   */
+  giverResponse: GiverResponsePacket | null;
+  /**
+   * F→F teasing embarrassment chip applied to recipient emotion weather
+   * (0 when sapphicOpen / too light / no stim packet).
+   */
+  embarrassmentDelta: number;
+  embarrassmentNote: string | null;
 }
 
 /**
@@ -220,7 +270,7 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     channels,
     proactiveEncounter.arousal,
     relationships,
-    { climaxCount: encounter.climaxCount }
+    { climaxCount: encounter.climaxCount, itemsById: input.itemsById }
   );
 
   const resolved = analyzeChannels(
@@ -232,6 +282,7 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     {
       climaxCount: encounter.climaxCount,
       receptivity: encounter.receptivity,
+      edge: encounter.edge,
     },
     input.itemsById
   );
@@ -315,6 +366,7 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
       const r = evaluateOrificeComfort({
         channel: ch,
         recipient,
+        giver: proactive,
         orificePlay: orificePlayAcc,
         holdSeconds: holdDt,
         feltWetness01: feltForOrifice,
@@ -332,6 +384,17 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     orificePlayAcc,
     holdDt
   );
+
+  // Lived orifice practice seconds (crystallize after arousal update / climax).
+  const practiceCarry = { ...(encounter.orificePracticeSeconds ?? {}) };
+  const practicedFamilies = new Set<'anal' | 'vagina'>();
+  for (const r of orificeResults) {
+    if (!r.countsAsPractice) continue;
+    if (r.family !== 'anal' && r.family !== 'vagina') continue;
+    practicedFamilies.add(r.family);
+    practiceCarry[r.family] = (practiceCarry[r.family] ?? 0) + holdDt;
+  }
+
   if (orificeBeat.qualityMult < 0.999) {
     recvPsych *= orificeBeat.qualityMult;
     recvPhysio *= orificeBeat.qualityMult;
@@ -397,7 +460,91 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
       : 0,
     // Lover-coax: recipient→proactive bond keeps arousal under psych strain.
     bond,
+    lust: recipient.lewdStats.dynamic.lust,
   });
+
+  // Crystallize orifice practice → at most 1 session / family / scene.
+  const practiceGranted = { ...(encounter.orificePracticeGranted ?? {}) };
+  for (const fam of ['anal', 'vagina'] as const) {
+    if (practiceGranted[fam]) {
+      practiceCarry[fam] = 0;
+      continue;
+    }
+    const { grant, remainderSeconds } = practiceSecondsToEncounters(
+      0,
+      practiceCarry[fam] ?? 0
+    );
+    const dripGrant = Math.min(
+      grant,
+      T.orificePlay.orificePractice.maxSessionsPerScene
+    );
+    if (dripGrant > 0) {
+      recipient = addOrificeEncounters(recipient, fam, dripGrant, proactive.id);
+      practiceGranted[fam] = true;
+      practiceCarry[fam] = 0;
+    } else {
+      practiceCarry[fam] = remainderSeconds;
+    }
+  }
+  if (T.orificePlay.orificePractice.climaxGrantsEncounter && next.climaxed) {
+    for (const fam of practicedFamilies) {
+      if (practiceGranted[fam]) continue;
+      recipient = addOrificeEncounters(recipient, fam, 1, proactive.id);
+      practiceGranted[fam] = true;
+      practiceCarry[fam] = 0;
+    }
+  }
+
+  // Anal coax trust: positive-episode ledger (max 1 credit / encounter).
+  const coaxGranted = { ...(encounter.coaxTrustGranted ?? {}) };
+  const coaxBeat = applyAnalCoaxTrustBeat(recipient, resolved, {
+    alreadyGrantedThisEncounter: !!coaxGranted.anal,
+  });
+  recipient = coaxBeat.unit;
+  if (coaxBeat.credited) coaxGranted.anal = true;
+  const coaxTrustNote = coaxBeat.note;
+
+  // Giver technique sessions (e.g. oralPitchFemale) — drip + climax, max 1/scene/key.
+  const techCarry = { ...(encounter.techniquePracticeSeconds ?? {}) };
+  const techGranted = { ...(encounter.techniquePracticeGranted ?? {}) };
+  const techKeysThisBeat = new Set<LewdExperienceKey>();
+  for (const r of resolved) {
+    if (!r.intimacyAllowed || r.clothingBlocked) continue;
+    const key = techniqueKeyForGiverChannel(r.channel, recipient.sex);
+    if (!key) continue;
+    techKeysThisBeat.add(key);
+    techCarry[key] = (techCarry[key] ?? 0) + holdDt;
+  }
+  let giverUnit = proactive;
+  for (const key of techKeysThisBeat) {
+    if (techGranted[key]) {
+      techCarry[key] = 0;
+      continue;
+    }
+    const { grant, remainderSeconds } = techniqueSecondsToSessions(
+      0,
+      techCarry[key] ?? 0
+    );
+    const dripGrant = Math.min(
+      grant,
+      T.orificePlay.sexualTechnique.maxSessionsPerScene
+    );
+    if (dripGrant > 0) {
+      giverUnit = addTechniqueSessions(giverUnit, key, dripGrant, recipient.id);
+      techGranted[key] = true;
+      techCarry[key] = 0;
+    } else {
+      techCarry[key] = remainderSeconds;
+    }
+  }
+  if (T.orificePlay.sexualTechnique.climaxGrantsSession && next.climaxed) {
+    for (const key of techKeysThisBeat) {
+      if (techGranted[key]) continue;
+      giverUnit = addTechniqueSessions(giverUnit, key, 1, recipient.id);
+      techGranted[key] = true;
+      techCarry[key] = 0;
+    }
+  }
 
   const genitalPlay = channels.some((ch) =>
     isCycleSensitiveTarget(ch.targetPart)
@@ -415,6 +562,7 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
 
   // Fluid truth: arousal-gated secretion → orifice retain + cloth weep.
   let workingRecipient = recipient;
+  let workingProactive = giverUnit;
   let secretionCloth01 = 0;
   let secretionRatePerSec = 0;
   if (allowPhysioGains && recipient.sex === 'F' && recvBodily) {
@@ -455,6 +603,7 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     estrogen: proactiveHormones?.estrogen,
     testosterone: proactiveHormones?.testosterone,
     proactiveGiving: true,
+    lust: proactive.lewdStats.dynamic.lust,
   });
 
   const maleClothCtx = maleGenitalClothContext(channels);
@@ -464,7 +613,6 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
   );
 
   // ♂ precum beads into own underwear (coin-capped) once erection is up.
-  let workingProactive = proactive;
   let precumNote: string | null = null;
   const precumHold = Math.max(0.5, holdSeconds);
   const posture = encounter.posture ?? 'standing';
@@ -670,17 +818,17 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     }
   }
 
+  // Recipient band only — giver push/hold is reported on giverResponse.
   const band = bandOutcome(merge.primaryStim, {
     intimacyBlocked: merge.violation,
     clothingBlocked: merge.clothingBlocked,
     arousalHardBlocked: merge.arousalHardBlocked,
-    arousalSoftUnready:
-      merge.arousalSoftUnready || giver.pushReadiness === 'softUnready',
+    arousalSoftUnready: merge.arousalSoftUnready,
     climaxed: next.climaxed || nextProactive.climaxed,
     ruined: next.ruined || nextProactive.ruined,
   });
 
-  const primary = [...resolved].sort((a, b) => b.physioScore - a.physioScore)[0]!;
+  const primary = [...resolved].sort((a, b) => b.physioScore - a.physioScore)[0];
 
   const pushNote =
     giver.pushReadiness === 'ok' && giver.partnerHold === 'ok'
@@ -755,6 +903,9 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
       proactive,
       resolved,
       holdSeconds,
+      itemsById: input.itemsById,
+      proactiveItemsById: input.proactiveItemsById,
+      unitsById: input.unitsById,
     });
     nextRelationships = drip.graph;
     desireHeatDelta = drip.recipientDelta;
@@ -772,6 +923,80 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     }
   }
 
+  const stimResponse =
+    primary != null
+      ? buildStimResponse({
+          recipient: recipientAfterSoil,
+          proactive: proactiveAfterSoil ?? proactive,
+          encounter: {
+            ...next,
+            discomfortPhys: next.discomfortPhys,
+            discomfortPsych: next.discomfortPsych,
+          },
+          primary,
+          merge: {
+            arousalSoftUnready: merge.arousalSoftUnready,
+            arousalHardBlocked: merge.arousalHardBlocked,
+            intimacyAllowed: merge.intimacyAllowed,
+            overstep: merge.overstep,
+            overstepSeverity: merge.overstepSeverity,
+            psychQuality: recvPsych,
+            arousalRequired: merge.arousalRequired,
+            arousalEffectiveForGate:
+              next.arousal +
+              afterglowGateCredit(next.climaxCount, next.receptivity),
+            intimacyRequired: merge.intimacyRequired,
+          },
+          relationships: nextRelationships ?? relationships,
+          pickSalt:
+            next.climaxCount * 17 +
+            Math.floor(next.arousal) +
+            Math.floor(holdSeconds * 10),
+          expressionFrame: input.expressionFrame,
+        })
+      : null;
+
+  const giverResponse = buildGiverResponse({
+    proactive: proactiveAfterSoil ?? proactive,
+    recipient: recipientAfterSoil,
+    pushReadiness: giver.pushReadiness,
+    pushRequiredArousal: giver.pushRequiredArousal,
+    pushWillingness: giver.pushWillingness,
+    partnerHold: giver.partnerHold,
+    partnerSlack: giver.partnerSlack,
+    partnerBudget: giver.partnerBudget,
+    partnerNeed: giver.partnerNeed,
+    proactiveArousal: nextProactive.arousal,
+    pickSalt:
+      nextProactive.climaxCount * 13 +
+      Math.floor(next.arousal) +
+      Math.floor(holdSeconds * 7),
+  });
+
+  // F→F teasing → thin embarrassment weather chip (encounter → overworld later).
+  let embarrassmentDelta = 0;
+  let embarrassmentNote: string | null = null;
+  let recipientWithEmb = recipientAfterSoil;
+  if (stimResponse) {
+    embarrassmentDelta = teaseEmbarrassmentDelta(
+      stimResponse.orientationFrame,
+      stimResponse.drivers.actDepth01,
+      merge.intimacyAllowed
+    );
+    if (embarrassmentDelta > 0) {
+      recipientWithEmb = nudgeEmotions(recipientAfterSoil, {
+        embarrassment: embarrassmentDelta,
+      });
+      const frameTag =
+        stimResponse.orientationFrame === 'teaseClose'
+          ? 'tease:close'
+          : stimResponse.orientationFrame === 'teaseDistant'
+            ? 'tease:distant'
+            : stimResponse.orientationFrame;
+      embarrassmentNote = `embarrassment +${embarrassmentDelta.toFixed(1)} (${frameTag})`;
+    }
+  }
+
   return {
     summary: `${merge.summary}${pushNote}`,
     merge,
@@ -781,23 +1006,30 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     physioQuality: recvPhysio,
     erogenous: merge.erogenous,
     softCap: next.softCap,
-    encounter: writeOrificePlayToEncounter(
-      {
-        arousal: next.arousal,
-        edge: next.edge,
-        discomfort: next.discomfort,
-        discomfortPhys: next.discomfortPhys,
-        discomfortPsych: next.discomfortPsych,
-        climaxCount: next.climaxCount,
-        receptivity: next.receptivity,
-        refractorySecondsRemaining: next.refractorySecondsRemaining,
-        orgasmSecondsRemaining: next.orgasmSecondsRemaining ?? 0,
-        erection01: next.erection01 ?? 0,
-        posture: next.posture ?? encounter.posture ?? 'standing',
-        fluidDeposits,
-      },
-      orificeBeat.nextPlay
-    ),
+    encounter: {
+      ...writeOrificePlayToEncounter(
+        {
+          arousal: next.arousal,
+          edge: next.edge,
+          discomfort: next.discomfort,
+          discomfortPhys: next.discomfortPhys,
+          discomfortPsych: next.discomfortPsych,
+          climaxCount: next.climaxCount,
+          receptivity: next.receptivity,
+          refractorySecondsRemaining: next.refractorySecondsRemaining,
+          orgasmSecondsRemaining: next.orgasmSecondsRemaining ?? 0,
+          erection01: next.erection01 ?? 0,
+          posture: next.posture ?? encounter.posture ?? 'standing',
+          fluidDeposits,
+        },
+        orificeBeat.nextPlay
+      ),
+      orificePracticeSeconds: practiceCarry,
+      orificePracticeGranted: practiceGranted,
+      techniquePracticeSeconds: techCarry,
+      techniquePracticeGranted: techGranted,
+      coaxTrustGranted: coaxGranted,
+    },
     proactiveEncounter: {
       arousal: nextProactive.arousal,
       edge: nextProactive.edge,
@@ -823,7 +1055,7 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     precumNote,
     bodilyBlurb: recvBodily?.blurb ?? null,
     fertileCrest01: recvBodily?.fertileCrest01 ?? 0,
-    recipientAfterSoil,
+    recipientAfterSoil: recipientWithEmb,
     proactiveAfterSoil,
     partnerDrip01,
     conceptionNote: reproBeat.conceived ? reproBeat.conceptionNote : null,
@@ -849,10 +1081,14 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     pushRequiredArousal: giver.pushRequiredArousal,
     partnerHold: giver.partnerHold,
     partnerSlack: giver.partnerSlack,
-    preference: primary.preference,
-    preferredIntensity: primary.preferredIntensity,
-    maxIntensity: primary.maxIntensity,
-    targetName: primary.targetName,
+    partnerBudget: giver.partnerBudget,
+    partnerNeed: giver.partnerNeed,
+    preference: primary?.preference ?? 5,
+    preferredIntensity: primary?.preferredIntensity ?? 5,
+    maxIntensity: primary?.maxIntensity ?? 10,
+    targetName: primary?.targetName ?? '',
+    stimResponse,
+    giverResponse,
     orificeComfortBand: orificeBeat.band,
     orificeComfortNote:
       orificeBeat.notes.length > 0 ? orificeBeat.notes.join(' · ') : null,
@@ -860,6 +1096,9 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     relationships: nextRelationships,
     desireHeatDelta,
     desireHeatNote,
+    embarrassmentDelta,
+    embarrassmentNote,
+    coaxTrustNote,
     analTear: orificeBeat.analTear,
     analTearNote,
     vaginalRaw01: orificeBeat.vaginalRaw01,

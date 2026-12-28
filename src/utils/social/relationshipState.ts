@@ -177,37 +177,6 @@ export function nudgeShortTerm(
 }
 
 /**
- * Future writer hook: romantic act with one partner spikes guilt toward others
- * the feeler has meaningful romantic interest in (LT desire / affection).
- * Not wired to tasks yet — exported for upcoming intimate-move resolution.
- */
-export function applyRomanticGuiltTowardOthers(
-  graph: RelationshipGraph,
-  feeler: DetailedUnit,
-  engagedWith: DetailedUnit,
-  others: DetailedUnit[],
-  guiltSpike = 35
-): RelationshipGraph {
-  let next = graph;
-  for (const other of others) {
-    if (other.id === feeler.id || other.id === engagedWith.id) continue;
-    next = ensureEdge(next, feeler, other);
-    const edge = getEdge(next, feeler.id, other.id)!;
-    const interested =
-      edge.longTerm.desire >= 25 || edge.longTerm.affection >= 55;
-    if (!interested) continue;
-    next = setShortTerm(
-      next,
-      feeler,
-      other,
-      'guilt',
-      edge.shortTerm.guilt + guiltSpike
-    );
-  }
-  return next;
-}
-
-/**
  * Future writer hook: when two people both love the same third, spark rivalry
  * toward each other. Thresholds are placeholders.
  */

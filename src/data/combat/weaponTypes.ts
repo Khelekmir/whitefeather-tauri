@@ -19,6 +19,73 @@ export const WEAPON_TYPES_INFO: Record<string, WeaponTypeInfo> = {
     twoHanded: false,
     damageType: 'blunt',
   },
+  /** Open-hand sting — light unarmed; mostly bruise / fright. */
+  slap: {
+    sizeFactor: 0.35,
+    powerMultiplier: 0.35,
+    range: 1,
+    twoHanded: false,
+    damageType: 'blunt',
+  },
+  /** Harder open-hand / knuckle-back than a slap. */
+  backhand: {
+    sizeFactor: 0.4,
+    powerMultiplier: 0.45,
+    range: 1,
+    twoHanded: false,
+    damageType: 'blunt',
+  },
+  /** Nail rake — light slash with external bleed bias. */
+  scratch: {
+    sizeFactor: 0.3,
+    powerMultiplier: 0.45,
+    range: 1,
+    twoHanded: false,
+    damageType: 'slash',
+  },
+  /** Leg strike — same skill pool as unequipped; slightly heavier than a fist. */
+  kick: {
+    sizeFactor: 0.7,
+    powerMultiplier: 0.85,
+    range: 1,
+    twoHanded: false,
+    damageType: 'blunt',
+  },
+  /**
+   * Close knee — stronger than a punch, less reach than a kick.
+   * Lab / unarmed path locks aim to groin for now.
+   */
+  knee: {
+    sizeFactor: 0.6,
+    powerMultiplier: 0.75,
+    range: 1,
+    twoHanded: false,
+    damageType: 'blunt',
+  },
+  /** Cranial bash — solid unarmed blunt. */
+  headbutt: {
+    sizeFactor: 0.55,
+    powerMultiplier: 0.7,
+    range: 1,
+    twoHanded: false,
+    damageType: 'blunt',
+  },
+  /** Close elbow (rear elbow / mule-adjacent upper). */
+  elbow: {
+    sizeFactor: 0.5,
+    powerMultiplier: 0.65,
+    range: 1,
+    twoHanded: false,
+    damageType: 'blunt',
+  },
+  /** Teeth — light slash / tear. */
+  bite: {
+    sizeFactor: 0.28,
+    powerMultiplier: 0.55,
+    range: 1,
+    twoHanded: false,
+    damageType: 'slash',
+  },
   unequipped: {
     sizeFactor: 0.5,
     powerMultiplier: 0.6,

@@ -9,16 +9,25 @@ import {
   magicQteMissLabel,
   magicQteOutlineApproach01,
   magicQteOutlineOpacity,
+  magicSpinRotationAt,
   scaleAtElapsedMs,
   type MagicDirectionalWindow,
+  type MagicQteArrowMode,
   type MagicQteDirection,
   type MagicQteGradeResult,
 } from '../utils/combat/magicDirectionalQte';
-import { DIR_LABEL, MagicQteArrowHead } from './MagicQteArrowHeads';
+import { DIR_LABEL, MagicQteArrowHead, UP_ARROW_POINTS } from './MagicQteArrowHeads';
 
 export interface MagicDirectionalQteProps {
   /** Required input direction for this trial. */
   required: MagicQteDirection;
+  /**
+   * directional = upright known arrow; spinning = tip lands on required at
+   * eclipse (blind shield / partial spell reveal).
+   */
+  arrowMode?: MagicQteArrowMode;
+  /** Signed relative rotation across the collapse (spinning mode). */
+  spinDegrees?: number;
   /** Optional window override (defaults to COMBAT_TUNING.magicDirectionalQte). */
   window?: MagicDirectionalWindow;
   onResult: (result: MagicQteGradeResult) => void;
@@ -38,6 +47,8 @@ type Phase = 'running' | 'resolving';
  */
 export function MagicDirectionalQte({
   required,
+  arrowMode = 'directional',
+  spinDegrees = 0,
   window: windowProp,
   onResult,
   onCancel,
@@ -53,9 +64,11 @@ export function MagicDirectionalQte({
   const holdMs =
     resultHoldMs ?? COMBAT_TUNING.magicDirectionalQte.resultHoldMs;
   const fadeInMs = COMBAT_TUNING.magicDirectionalQte.fadeInMs;
+  const spinning = arrowMode === 'spinning';
 
   const [phase, setPhase] = useState<Phase>('running');
   const [scale, setScale] = useState(win.startScale);
+  const [rotationDeg, setRotationDeg] = useState(0);
   const [fadeOpacity, setFadeOpacity] = useState(0);
   const [flash, setFlash] = useState<MagicQteGradeResult | null>(null);
 
@@ -66,6 +79,10 @@ export function MagicDirectionalQte({
   winRef.current = win;
   const requiredRef = useRef(required);
   requiredRef.current = required;
+  const spinRef = useRef(spinDegrees);
+  spinRef.current = spinDegrees;
+  const spinningRef = useRef(spinning);
+  spinningRef.current = spinning;
   const onResultRef = useRef(onResult);
   onResultRef.current = onResult;
   const holdMsRef = useRef(holdMs);
@@ -90,14 +107,26 @@ export function MagicDirectionalQte({
     setPhase('running');
     setFlash(null);
     setScale(win.startScale);
+    setRotationDeg(
+      spinning
+        ? magicSpinRotationAt(0, win, required, spinDegrees)
+        : 0
+    );
     setFadeOpacity(0);
 
     const tick = (now: number) => {
       if (finished.current) return;
       const w = winRef.current;
       const elapsed = now - startMs.current;
-      setScale(scaleAtElapsedMs(elapsed, w));
+      const nextScale = scaleAtElapsedMs(elapsed, w);
+      setScale(nextScale);
       setFadeOpacity(magicQteFadeInOpacity(elapsed, fadeInMs));
+      if (spinningRef.current) {
+        const t = elapsed / Math.max(1, w.durationMs);
+        setRotationDeg(
+          magicSpinRotationAt(t, w, requiredRef.current, spinRef.current)
+        );
+      }
 
       if (elapsed >= w.durationMs) {
         finish(
@@ -118,7 +147,7 @@ export function MagicDirectionalQte({
     return () => {
       if (raf.current != null) cancelAnimationFrame(raf.current);
     };
-  }, [required, win, finish, fadeInMs]);
+  }, [required, win, finish, fadeInMs, spinning, spinDegrees]);
 
   const pressDirection = useCallback(
     (pressed: MagicQteDirection) => {
@@ -217,7 +246,7 @@ export function MagicDirectionalQte({
           overflow: 'hidden',
         }}
       >
-        {DIR_LABEL[required]}
+        {spinning ? 'Watch the tip' : DIR_LABEL[required]}
       </div>
 
       <svg
@@ -234,8 +263,11 @@ export function MagicDirectionalQte({
       >
         <g transform="scale(1)">
           {(['up', 'down', 'left', 'right'] as MagicQteDirection[]).map((d) => {
-            const approach =
-              d === required ? magicQteOutlineApproach01(scale, win.startScale) : 0;
+            const approach = spinning
+              ? magicQteOutlineApproach01(scale, win.startScale)
+              : d === required
+                ? magicQteOutlineApproach01(scale, win.startScale)
+                : 0;
             return (
               <MagicQteArrowHead
                 key={`outline-${d}`}
@@ -249,15 +281,31 @@ export function MagicDirectionalQte({
           })}
         </g>
 
-        <g transform={`scale(${scale})`} opacity={fadeOpacity}>
-          <MagicQteArrowHead
-            direction={required}
-            fill={`${arrowAccent}cc`}
-            stroke={arrowAccent}
-            strokeWidth={0.05}
-            opacity={0.92}
-          />
-        </g>
+        {spinning ? (
+          <g
+            transform={`scale(${scale}) rotate(${rotationDeg})`}
+            opacity={fadeOpacity}
+          >
+            <polygon
+              points={UP_ARROW_POINTS}
+              fill={`${arrowAccent}cc`}
+              stroke={arrowAccent}
+              strokeWidth={0.05}
+              strokeLinejoin="round"
+              opacity={0.92}
+            />
+          </g>
+        ) : (
+          <g transform={`scale(${scale})`} opacity={fadeOpacity}>
+            <MagicQteArrowHead
+              direction={required}
+              fill={`${arrowAccent}cc`}
+              stroke={arrowAccent}
+              strokeWidth={0.05}
+              opacity={0.92}
+            />
+          </g>
+        )}
 
         <circle cx={0} cy={0} r={0.04} fill="rgba(255,255,255,0.35)" />
       </svg>

@@ -75,9 +75,17 @@ export function weaponAttackModes(weaponType: string): AttackMode[] {
     case 'shield':
       return [...BLUNT_ONLY];
     case 'punch':
+    case 'slap':
+    case 'backhand':
     case 'kick':
+    case 'knee':
+    case 'headbutt':
+    case 'elbow':
     case 'unequipped':
       return [...UNARMED_ONLY];
+    case 'scratch':
+    case 'bite':
+      return [...SLASH_ONLY];
     default:
       // Unknown — treat as unarmed-safe default
       return [...UNARMED_ONLY];

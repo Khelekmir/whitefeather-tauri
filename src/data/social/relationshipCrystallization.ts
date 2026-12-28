@@ -38,9 +38,20 @@ export const ST_TO_LT_CRYSTALLIZATION: Record<
     affection: -0.05,
     fear: 0.05,
   },
+  /**
+   * Guilt is a strong emotion: faded guilt chips most positive standing bond
+   * axes (incl. Desire). Obligation rises slightly (moral debt), rivalry may
+   * tick up. Trust is hit — working bonds suffer when guilt crystallizes, but
+   * writers only apply guilt toward high-affection commitments.
+   */
   guilt: {
-    affection: -0.05,
-    obligation: 0.05,
+    trust: -0.12,
+    respect: -0.08,
+    affection: -0.14,
+    familiarity: -0.04,
+    desire: -0.12,
+    obligation: 0.08,
+    rivalry: 0.03,
   },
   gratitude: {
     trust: 0.05,

@@ -55,6 +55,9 @@ function slotsCompatible(itemSlot: ItemSlot, target: ItemSlot): boolean {
   const trinkets = new Set(['trinket1', 'trinket2']);
   if (rings.has(itemSlot) && rings.has(target)) return true;
   if (trinkets.has(itemSlot) && trinkets.has(target)) return true;
+  // One-hand weapons (catalogued as mainhand) may move to offhand for dual-wield /
+  // transfer / pickup after a disarm. Shields stay offhand-only.
+  if (itemSlot === 'mainhand' && target === 'offhand') return true;
   return false;
 }
 

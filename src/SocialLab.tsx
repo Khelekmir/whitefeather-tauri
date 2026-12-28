@@ -1110,6 +1110,8 @@ function TasksPanel({
   board,
   relationships,
   log,
+  primaryItemsById,
+  partnerItemsById,
 }: {
   primary: DetailedUnit;
   partner: DetailedUnit | null;
@@ -1119,6 +1121,8 @@ function TasksPanel({
   board: TaskAssignment[];
   relationships: RelationshipGraph;
   log: string[];
+  primaryItemsById?: Record<string, Item>;
+  partnerItemsById?: Record<string, Item>;
 }) {
   const task =
     SOCIAL_TASK_TEMPLATES.find((t) => t.id === selectedTaskId) ?? SOCIAL_TASK_TEMPLATES[0];
@@ -1153,6 +1157,8 @@ function TasksPanel({
       partner,
       relationships,
       skipBondGate: true,
+      primaryItemsById,
+      partnerItemsById,
     });
     if (!planned.ok) {
       return {
@@ -2141,6 +2147,8 @@ function SocialLab() {
       primary,
       partner,
       relationships: relGraph,
+      primaryItemsById,
+      partnerItemsById,
     });
     if (!planned.ok) {
       pushTaskLog(planned.reason ?? 'Could not assign task.');
@@ -2527,6 +2535,8 @@ function SocialLab() {
                     board={taskBoard}
                     relationships={relGraph}
                     log={taskLog}
+                    primaryItemsById={primaryItemsById}
+                    partnerItemsById={partnerItemsById}
                   />
                 </CollapsibleLabSection>
 

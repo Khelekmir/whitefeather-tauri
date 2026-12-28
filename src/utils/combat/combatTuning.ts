@@ -150,6 +150,13 @@ export const COMBAT_TUNING = {
    */
   bleedToStaminaScale: 0.35,
   /**
+   * After a wounding connect that leaves active bleed, advance `tickBleed` by
+   * this many minutes so blood volume inches during encounters without Pass.
+   * 0 disables. Light glance bleeds still need Pass / many hits to move the bar;
+   * serious rates show sooner. Lab help points at Pass 1/5 for volume.
+   */
+  acuteBleedTickMinutes: 0.5,
+  /**
    * Blood loss → stamina effectiveness / collapse / death.
    * Collapse (faint): stamina → 0 at collapseLostFraction (~40%).
    * Death: at deathLostFraction (~50%) — PCs die; enemies later share this gate.
@@ -163,6 +170,29 @@ export const COMBAT_TUNING = {
     plummetExponent: 1.85,
     /** @deprecated use collapseLostFraction */
     fatalLostFraction: 0.4,
+  },
+
+  /**
+   * Wound-shock HP: pure derived bar from itemized part damage (⊥ blood).
+   * shockLoad = Σ shockWeight_i × damage_i^damageExp
+   * hpFraction = 1 − shockLoad / incapacityBudget (clamped)
+   * HP ≤ 0 → incapacitated (downed, not dead). Blood collapse is a parallel gate.
+   */
+  woundHp: {
+    /** Convex curve: slight damage chips little; ruin chunks hard. */
+    damageExp: 1.45,
+    /**
+     * Weighted damage needed to empty the bar. Tuned so ruined neck or head
+     * alone (shockWeight 100) fills the budget.
+     */
+    incapacityBudget: 100,
+    /** Treat healthCurrent at or below this fraction of cap as empty. */
+    incapHealthEpsilon: 0.001,
+    /**
+     * Heart integrity at or below this keeps incapacitated even if wound HP
+     * recovers (matches heart-pierce downed until organ care).
+     */
+    heartIncapIntegrityMax: 0.5,
   },
 
   /**
@@ -272,6 +302,51 @@ export const COMBAT_TUNING = {
       staminaDrainMult: 1.35,
       globalCombatMult: 0.88,
     },
+  },
+
+  /**
+   * Broken-leg movement caps (trauma flag `broken` on that leg's chain).
+   * Mounted units ignore the cap. Cannot-stand when both legs broken (unmounted).
+   * Cannot-stand also cuts attack leverage (strength application) and slows cadence.
+   */
+  brokenLegMovement: {
+    oneLegCap: 2,
+    twoLegCap: 1,
+    /** External+internal bleed intensity above this → "bleeding heavily" prose. */
+    heavyBleedIntensity: 0.55,
+    /** Attack value mult when cannot stand (no standing leverage). */
+    cannotStandAttackMult: 0.55,
+    /** Attack/counter period mult when cannot stand (slower rate). */
+    cannotStandPeriodMult: 1.45,
+  },
+
+  /**
+   * Auto trauma on wounding connects (resolveWoundTrauma).
+   * severityScore = damagePercent × modeBias; bands → sprain/fracture/broken,
+   * then absolute attackValue floors (aligned with shieldBlock) so weak taps
+   * cannot snap bone. Glance chips (~3–4%) stay below sprainMinScore.
+   */
+  traumaOnHit: {
+    modeBias: {
+      blunt: 1.4,
+      unarmed: 1.45,
+      slash: 1,
+      thrust: 0.9,
+      projectile: 1.05,
+      magical: 0.75,
+    } as Record<string, number>,
+    sprainMinScore: 0.12,
+    fractureMinScore: 0.28,
+    brokenMinScore: 0.5,
+    /** Match shieldBlock so overload and wounds share the same force floor. */
+    sprainMinAtk: 18,
+    fractureMinAtk: 30,
+    brokenMinAtk: 42,
+    /**
+     * Head: concussion already tracks health; require this extra score mult
+     * before structural trauma flags apply (keeps chip hits from “breaking” skull).
+     */
+    headScoreMult: 1.35,
   },
 
   /**
@@ -542,6 +617,647 @@ export const COMBAT_TUNING = {
   attackerMiss: {
     missChanceMin: 0.04,
     missChanceMax: 0.33,
+  },
+
+  /**
+   * Weapon disarm — stun-drop retention, ground pickup, pry evade/struggle.
+   */
+  disarm: {
+    pickupSeconds: 1.2,
+    transferSeconds: 0.6,
+    skillPivot: 80,
+    conPivot: 10,
+    keepBase: 0.35,
+    keepFromSkill: 0.35,
+    keepFromCon: 0.2,
+    damageShockScale: 1.35,
+    dropChanceMax: 0.72,
+    weaponHandDropFloor: 0.08,
+    stunLocusWeight: {
+      face: 1.15,
+      groin: 1.25,
+      gut: 0.95,
+      weaponHand: 1.35,
+    },
+    pry: {
+      baseEvadeChance: 0.42,
+      agiPivot: 10,
+      agiEvadeAdd: 0.12,
+      /** Already Caught (non-weapon-hand): evade still possible but much harder. */
+      caughtEvadeMult: 0.35,
+      evadeChanceMin: 0.04,
+      evadeChanceMax: 0.72,
+      baseStruggleKeepChance: 0.38,
+      struggleFromArm: 0.35,
+      struggleFromStr: 0.12,
+      strPivot: 12,
+      struggleKeepMin: 0.12,
+      struggleKeepMax: 0.85,
+      struggleBeats: 3,
+      struggleBeatGapMs: 380,
+      /** Timed-hit ratio for defender to keep the weapon on player arrow QTE. */
+      struggleHitRatioToKeep: 0.5,
+    },
+  },
+
+  /**
+   * Subdue / capture holds — wrist, clothing, leg.
+   * Instant connect; dodge denies grab; blade parry wounds grabber hand;
+   * shaft/bow parry → weapon-wrist catch.
+   */
+  subdue: {
+    initialGrip: 0.42,
+    applyStaminaCost: 2.5,
+    applyStaminaGripExtra: 1.5,
+    struggleStaminaCost: 3.2,
+    struggleStaminaGripExtra: 2.4,
+    struggleFailGripAdd: 0.12,
+    /** Timed-hit ratio on arrow QTE to break free. */
+    struggleEscapeRatio: 0.5,
+    struggleBeats: 4,
+    struggleBeatGapMs: 360,
+    pinGripThreshold: 0.85,
+    /** Blade parry vs Subdue: fraction of grabber hand health lost. */
+    parryHandDamagePercent: 0.14,
+    npcEscapeBase: 0.38,
+    npcEscapeFromStr: 0.14,
+    npcEscapeFromAgi: 0.12,
+    npcEscapeFromFlex: 0.1,
+    npcEscapeGripPenalty: 0.28,
+    npcEscapeMin: 0.08,
+    npcEscapeMax: 0.72,
+    strPivot: 12,
+    agiPivot: 10,
+    flexPivot: 10,
+  },
+
+  /**
+   * Predatory Subdue AI — lust floor + directed desireHeat × phys/presentation.
+   * Strict health gate unless berserk. Combat-act lust/heat writers deferred
+   * (later catalyst for enemy predation after fights escalate).
+   */
+  predatory: {
+    lustFloor: 0.45,
+    preferThreshold: 0.48,
+    hpFloor: 0.88,
+    bleedMax: 0.15,
+    stamFloor: 0.35,
+    /** Additive weights (≈1). Heat + lust pick who; phys/presentation how hard. */
+    lustWeight: 0.28,
+    heatWeight: 0.28,
+    desireWeight: 0.08,
+    physWeight: 0.22,
+    presentationWeight: 0.14,
+    berserkMult: 1.2,
+    /**
+     * When preferring Subdue and prey holds a weapon, chance to aim weapon wrist
+     * (disarm synergy) instead of clothing control grab.
+     */
+    wristWeaponBias: 0.55,
+  },
+
+  /**
+   * Force posture while holding prey (predatory / berserk) → victim
+   * Resist / Influence / Accommodate → CombatLewdSession on the shared clock.
+   */
+  forcePosture: {
+    willBase: 0.42,
+    willFromStamina: 0.28,
+    willFromCon: 0.16,
+    willFromFlex: 0.14,
+    willMin: 0.12,
+    conPivot: 10,
+    flexPivot: 10,
+    resistStruggleBeats: 4,
+    resistStruggleBeatGapMs: 340,
+    resistStruggleStamina: 2.4,
+    resistStruggleMissStaminaExtra: 1.2,
+    willLossOnStruggleHit: 0.04,
+    willLossOnStruggleMiss: 0.11,
+    resistStrikeCount: 2,
+    resistStrikeStamina: 2.8,
+    resistStrikeMissStaminaExtra: 1.0,
+    resistStrikeFaceDamage: 0.08,
+    resistStrikeCritMult: 1.45,
+    willGainOnStrikeLand: 0.06,
+    willLossOnStrikeEffort: 0.05,
+    willLossOnStrikeMiss: 0.09,
+    /** Escape if struggle ratio ≥ this and will still above floor. */
+    resistEscapeRatio: 0.55,
+    resistEscapeWillFloor: 0.18,
+    /**
+     * Seated oral: less leverage than kneeling — lower starting will and
+     * higher struggle ratio needed to escape.
+     */
+    seatedOralWillMult: 0.72,
+    seatedOralEscapeRatioAdd: 0.12,
+    influenceChanceBase: 0.28,
+    influenceChanceFromWill: 0.45,
+    influenceChanceMin: 0.12,
+    influenceChanceMax: 0.78,
+    npcResistWillMin: 0.35,
+    npcInfluenceWillMin: 0.22,
+    npcResistChance: 0.42,
+    npcInfluenceChance: 0.28,
+  },
+
+  /**
+   * Mid-combat predatory lewd session — shares remainingCombatSeconds.
+   * Aggressor stage: Hit/Strip/Touch/Penetrate → telegraph → yield → resolve.
+   */
+  combatLewd: {
+    /** Debug Advance beat (clamped by remaining budget). */
+    beatCostSeconds: 2.5,
+    victimArousalPerBeat: 5,
+    aggressorArousalPerBeat: 4,
+    /** Will-to-resist decay per full beat while the act continues. */
+    willDecayPerBeat: 0.035,
+    /** Touch/Penetrate ≤ this → single telegraph; above → mid-act re-check. */
+    shortActMaxSeconds: 5,
+    /** Fraction of long duration before re-telegraph stub fires. */
+    retelegraphFraction: 0.45,
+    durationMinSeconds: 1,
+    durationMaxSeconds: 12,
+    defaultTouchDuration: 5,
+    defaultPenetrateDuration: 6,
+    defaultIntensity: 4,
+    /** Stun when wounding hit lands on disorienting target (lab; defense later). */
+    stunOnDisorientSeconds: 2.2,
+    stunWoundDamageMin: 0.04,
+    touchArousalPerIntensity: 0.9,
+    penetrateArousalPerIntensity: 1.2,
+    /** Shift victim to another forced pose — cost scales with degrees removed. */
+    shiftBaseSeconds: 1.2,
+    shiftSecondsPerDegree: 1.1,
+    shiftMinSeconds: 1.5,
+
+    /** Ephemeral will-to-resist derivation. */
+    willDeriveBase: 0.38,
+    willFromHardiness: 0.32,
+    willFromStamina: 0.22,
+    willFromStress: 0.28,
+    willFromFear: 0.22,
+    willMin: 0.05,
+    willMax: 1,
+    conHardinessPivot: 10,
+    flexHardinessPivot: 10,
+    /** Temperament primary hardiness additives (parsed from "A-B" strings). */
+    temperamentHardiness: {
+      Choleric: 0.12,
+      Phlegmatic: 0.1,
+      Sanguine: 0.04,
+      Melancholic: -0.1,
+    } as Record<string, number>,
+    /** Personality keyword soft biases (substring match, lowercased). */
+    personalityHardiness: {
+      stoic: 0.08,
+      dutiful: 0.05,
+      timid: -0.1,
+      tentative: -0.08,
+      quiet: -0.03,
+      boisterous: 0.02,
+      restless: -0.02,
+    } as Record<string, number>,
+
+    /** Fear / bond gates. */
+    accommodateFearFloor: 55,
+    influenceFearFloor: 48,
+    trustedTrustMin: 55,
+    trustedAffectionMin: 50,
+    trustedWarmthMin: 40,
+    trustedBerserkFearMult: 0.42,
+    doNothingStaminaFloor: 0.22,
+    doNothingWillFloor: 0.18,
+    doNothingFearFloor: 62,
+    doNothingStaminaRegain: 0.35,
+
+    /**
+     * Player-cast → player-cast Hit guilt (ST). Few hits max out;
+     * punch/kick climb faster than slap/backhand.
+     */
+    castHitGuilt: {
+      slap: 18,
+      backhand: 24,
+      scratch: 30,
+      punch: 42,
+      kick: 52,
+    },
+    /** ST guilt when victim successfully resists a cast×cast advance. */
+    castResistGuiltDelta: 22,
+
+    /**
+     * Touch/prep Respond-to gates (victim menu).
+     * Emotion/ST writers still stubbed — see combatLewdRespond.ts proposal.
+     */
+    touchPrepRespond: {
+      strongWillMin: 0.55,
+      fearfullyFearMin: 55,
+      /** Arousal ≤ this → Reluctantly yield; above → Shamefully yield (cold/enemy). */
+      arousalLowMax: 25,
+      desireHeatModerateMin: 35,
+      desireHeatHighMin: 55,
+      ltDesireHighMin: 55,
+      fearLowMax: 30,
+      /** Weak-resist QTE: slightly harder than legacy resist. */
+      weakResistSuccessMult: 0.82,
+      /** Strong-resist QTE: easier than legacy resist. */
+      strongResistSuccessMult: 1.18,
+    },
+    /**
+     * Victim telegraph response window (wall-clock seconds).
+     * Player victim expiry → Do nothing. NPC victim expiry → weighted AI pick.
+     */
+    victimTelegraphTimeoutBaseSeconds: 4.5,
+    victimTelegraphTimeoutMinSeconds: 2.5,
+    victimTelegraphTimeoutMaxSeconds: 7,
+    /** Higher will → slightly longer window. */
+    victimTelegraphTimeoutWillSpan: 0.35,
+    /** Higher fear → slightly shorter window. */
+    victimTelegraphTimeoutFearCut: 0.2,
+
+    /**
+     * NPC victim AI — base weights among gated options, then will/fear/bond
+     * soft multipliers. Fallback: Accommodate if available, else Do nothing.
+     */
+    npcVictimWeightStruggle: 1.15,
+    npcVictimWeightDefend: 1.05,
+    npcVictimWeightResist: 1.0,
+    npcVictimWeightAttack: 0.45,
+    npcVictimWeightAccommodate: 0.9,
+    npcVictimWeightInfluence: 0.65,
+    npcVictimWeightDoNothing: 0.35,
+    /**
+     * Contest options scale mostly with will:
+     * weight *= npcVictimWillFloor + will^npcVictimWillPower * contestMult.
+     */
+    npcVictimWillFloor: 0.08,
+    npcVictimWillPower: 1.25,
+    npcVictimWillContestMult: 1.7,
+    /** Multiply accommodate / doNothing(afraid) by (npcVictimFearFloor + fear01). */
+    npcVictimFearFloor: 0.2,
+    npcVictimFearYieldMult: 1.5,
+    /** Extra accommodate weight when LT bond is trusted (also rises as will falls). */
+    npcVictimTrustedAccommodateMult: 1.6,
+    npcVictimTrustedLowWillAccommodateBoost: 1.4,
+    /** Struggle QTE sim: expected hits ≈ will * beats * this (± prowess). */
+    npcVictimStruggleHitWillScale: 0.85,
+
+    /** Hit defend / attack. */
+    willLossOnFailedDefend: 0.07,
+    willLossOnHitTaken: 0.05,
+    willGainOnAttackLand: 0.04,
+    /** Crit attack land — extra will regain. */
+    willGainOnAttackCrit: 0.07,
+    /** Crit attack face damage multiplier. */
+    attackCritFaceDamageMult: 1.35,
+    /**
+     * Headbutt mutual stun (combat seconds). Rolls independently for
+     * aggressor and victim when the headbutt lands.
+     */
+    headbuttVictimStunChance: 0.55,
+    headbuttAggressorStunChance: 0.4,
+    headbuttStunMinSeconds: 1.8,
+    headbuttStunMaxSeconds: 3.6,
+    /**
+     * Victim strike lands → aggressor anger (0–100 emotion).
+     * NPC Hit act weights scale with anger01.
+     */
+    aggressorAngerOnVictimAttackLand: 10,
+    aggressorAngerOnVictimAttackCrit: 16,
+    /**
+     * At anger 100, Hit weight × (1 + this) after phase gates.
+     * Combined with anger easing Hit-phase suppression.
+     */
+    npcAggressorAngerHitBonusMult: 5.5,
+    /** Landed aggressor Hit — vent anger (negative delta). */
+    aggressorAngerVentOnHitLand: -14,
+    /** Successful touch / prep / penetrate — wane anger. */
+    aggressorAngerWaneOnSexualAct: -8,
+    /** Successful climax (finish / selfFinish / bring-over tip) — larger wane. */
+    aggressorAngerWaneOnClimax: -20,
+    fearOnFailedDefend: 10,
+    fearOnHitTaken: 8,
+    fearOnFailedAttack: 6,
+    counterHitKind: 'slap' as 'slap' | 'backhand' | 'punch',
+    /**
+     * Missed kick/knee while standing → free uncontested takedown shift.
+     * Pinned destinations slam-stun the victim (combat seconds).
+     */
+    missKickKneeSlamStunMinSeconds: 5,
+    missKickKneeSlamStunMaxSeconds: 10,
+    /** Strength gap (aggr − victim) at which stun hits max. */
+    missKickKneeSlamStunStrGapForMax: 6,
+    /**
+     * Player Attack collapsing-square QTE (prowess-scaled, combat logic).
+     * Higher victim−aggressor prowess → easier window.
+     */
+    attackQteWindowFactorBase: 0.92,
+    attackQteWindowFactorPerProwess: 0.2,
+    attackQteWindowFactorMin: 0.5,
+    attackQteWindowFactorMax: 1.28,
+    attackQteCompetenceBase: 0.62,
+    attackQteCompetencePerProwess: 0.26,
+    attackQteCompetenceMin: 0.2,
+    attackQteCompetenceMax: 1.15,
+    attackQteSpeedFactorBase: 0.45,
+    attackQteSpeedFactorPerProwess: 0.16,
+    attackQteSpeedFactorMin: 0.12,
+    attackQteSpeedFactorMax: 1.0,
+    /** Brace: multiply will/fear from the landing hit. */
+    braceWillLossMult: 0.45,
+    braceFearMult: 0.5,
+    /**
+     * Hit-defend fear / will gates (fear is 0–100 emotion).
+     * Ward blocked at high fear; cover/twist/lookBack blocked at will≈0;
+     * cower needs high fear + will≈0; plead / desperate by fear alone.
+     */
+    defendFearBlockWard: 65,
+    defendFearPleadMin: 35,
+    defendFearDesperateMin: 65,
+    defendFearCowerMin: 65,
+    /**
+     * Plead / desperate: drop aggressor anger when not berserk.
+     * While berserk, anger path chips berserk durability instead (stubbed —
+     * see combatLewdBerserk.ts). Berserk can also wear off naturally (stub).
+     */
+    pleadAngerRelief: -12,
+    desperateAngerRelief: -18,
+    /** Desperate proposition: bump aggressor encounter arousal (works when berserk). */
+    desperateArousalBump: 10,
+    /**
+     * Stub tunables for berserk durability chips (0..1 meter, not wired yet).
+     * Desperate chips harder than a plain plea.
+     */
+    pleadBerserkChip01: 0.12,
+    desperateBerserkChip01: 0.2,
+    /** Stub: natural berserk wear per combat second while berserk. */
+    berserkNaturalWearPerSecond01: 0.015,
+    /**
+     * Seen-blow shield miss (directional QTE fail / look-back flinch):
+     * extra fear when the hit lands (× trusted berserk mult).
+     */
+    lookBackFlinchFear: 8,
+    /** @deprecated Prefer hit-defend QTE — kept for NPC prowess fallback. */
+    wardBaseSuccess01: 0.58,
+    /** @deprecated Prefer hit-defend QTE. */
+    coverBaseSuccess01: 0.55,
+    /**
+     * Ward (intercept early) — harder directional QTE, stronger soften.
+     * Crit arrests momentum further. Hit still lands; hands take remainder.
+     */
+    wardSuccessDamageMult: 0.28,
+    wardSuccessFearMult: 0.32,
+    wardSuccessWillLossMult: 0.38,
+    wardCritDamageMult: 0.12,
+    wardCritFearMult: 0.18,
+    wardCritWillLossMult: 0.22,
+    /**
+     * Cover (shield on landing) — facing uses easy square QTE; blind uses
+     * directional. Weaker soften than ward. Crit helps a little.
+     */
+    coverSuccessDamageMult: 0.55,
+    coverSuccessFearMult: 0.58,
+    coverSuccessWillLossMult: 0.62,
+    coverCritDamageMult: 0.42,
+    coverCritFearMult: 0.45,
+    coverCritWillLossMult: 0.5,
+    /** @deprecated Prefer ward/cover Success* — mapped for old callers. */
+    shieldSuccessDamageMult: 0.55,
+    shieldSuccessFearMult: 0.58,
+    shieldSuccessWillLossMult: 0.62,
+    shieldCritDamageMult: 0.42,
+    shieldCritFearMult: 0.35,
+    shieldCritWillLossMult: 0.5,
+    /** Flavor hand chip on each successful shield (fraction of hand health). */
+    shieldHandChipBase: 0.035,
+    /** Extra hand chip per prior successful shield this session. */
+    shieldHandChipPerPrior: 0.012,
+    /** After this many shields, lower arms also chip. */
+    shieldArmChipAfterBlocks: 3,
+    shieldArmChipBase: 0.025,
+    /** Log "battered hands" once shield count reaches this. */
+    shieldBatteredThreshold: 4,
+    /**
+     * NPC prowess → simulated shield QTE success (no overlay).
+     * Square cover is easier; directional ward/cover tighter.
+     */
+    shieldNpcSuccess01: 0.55,
+    shieldNpcSquareBonus: 0.12,
+    shieldNpcDirectionalPenalty: 0.08,
+    shieldNpcWardPenalty: 0.1,
+    /**
+     * Facing Cover collapsing-square window (timing only, easier than resist).
+     */
+    coverSquareQteWindowFactorBase: 1.08,
+    coverSquareQteWindowFactorPerProwess: 0.16,
+    coverSquareQteWindowFactorMin: 0.72,
+    coverSquareQteWindowFactorMax: 1.35,
+    coverSquareQteCompetenceBase: 0.78,
+    coverSquareQteCompetencePerProwess: 0.2,
+    coverSquareQteCompetenceMin: 0.35,
+    coverSquareQteCompetenceMax: 1.2,
+    coverSquareQteSpeedFactorBase: 0.55,
+    coverSquareQteSpeedFactorPerProwess: 0.14,
+    coverSquareQteSpeedFactorMin: 0.2,
+    coverSquareQteSpeedFactorMax: 1.05,
+    /** Twist-away uses first struggleBeats arrows; avoidance = hits / beats. */
+    twistAwayBeats: 4,
+
+    /** Struggle escape meter. */
+    escapeStart01: 0.5,
+    /**
+     * Per struggle arrow: success +this, miss −this (fraction of escape meter).
+     * While stripping: +escapeStripBonusSuccesses converts a miss→hit (or adds a
+     * hit on a clean sweep) before applying the ±nudge.
+     */
+    escapeNudgePerBeat: 0.05,
+    /**
+     * Strip distraction: convert this many misses into hits (or add hits if none).
+     * 0/3→1/3 (−5%), 1/3→2/3 (+5%), 2/3→3/3 (+15%), 3/3→4/3 (+20%).
+     */
+    escapeStripBonusSuccesses: 1,
+    /** @deprecated Prefer escapeNudgePerBeat — kept for old callers. */
+    escapeSwing: 0.22,
+    /** @deprecated Prefer escapeStripBonusSuccesses. */
+    escapeStripBenefitMult: 2,
+    struggleLockoutSeconds: 4,
+    struggleZeroWillHit: 0.22,
+    struggleFearOnZero: 12,
+    struggleQteCostSeconds: 2.4,
+    /** Struggle-free arrow QTE length (odd so a majority is clear). */
+    struggleBeats: 3,
+    struggleBeatGapMs: 320,
+    prowessSpdWeight: 0.28,
+    prowessReflexWeight: 0.28,
+    prowessStrWeight: 0.14,
+    prowessConWeight: 0.1,
+    prowessFlexWeight: 0.2,
+    prowessGapScale: 12,
+    struggleGapMinMs: 240,
+    struggleGapMaxMs: 420,
+
+    /** Resist vs strip: HIT ×2 peel time; CRIT ×3. */
+    stripResistTimeMult: 2,
+    stripResistTimeMultCrit: 3,
+    /** Outer+under concurrent strip: multiply outer-layer cost. */
+    stripConcurrentTimeMult: 1.5,
+    resistTouchWillLossOnFail: 0.06,
+    resistTouchFearOnFail: 7,
+    resistTouchIntensityCut: 0.55,
+    /** Crit resist vs touch — deeper intensity cut. */
+    resistTouchIntensityCutCrit: 0.75,
+    /** Fraction of intensity removed on successful penetrate resist. */
+    resistPenetrateIntensityCut: 0.45,
+    resistPenetrateIntensityCutCrit: 0.65,
+    resistPenetrateWillLossOnFail: 0.08,
+    resistPenetrateFearOnFail: 9,
+    /**
+     * Crit resist vs prep / bring-over / finish — small will regain after
+     * the abort / spill (hit-tier already cancels or redirects).
+     */
+    resistCritWillRegain: 0.05,
+    /**
+     * Player Resist collapsing-square QTE (prowess-scaled).
+     * Higher victim−aggressor prowess → higher windowFactor / competence
+     * (easier eclipse); aggressor advantage tightens the window.
+     */
+    resistQteWindowFactorBase: 1,
+    resistQteWindowFactorPerProwess: 0.22,
+    resistQteWindowFactorMin: 0.55,
+    resistQteWindowFactorMax: 1.35,
+    resistQteCompetenceBase: 0.7,
+    resistQteCompetencePerProwess: 0.28,
+    resistQteCompetenceMin: 0.22,
+    resistQteCompetenceMax: 1.2,
+    resistQteSpeedFactorBase: 0.5,
+    resistQteSpeedFactorPerProwess: 0.18,
+    resistQteSpeedFactorMin: 0.15,
+    resistQteSpeedFactorMax: 1.05,
+    accommodateTrustedArousal: 8,
+
+    /**
+     * Pre-penetration lube readiness (soft gate). Comfort = wet01×quality01.
+     * Aligns with orificePlay dry thresholds; AI prefers prep when below.
+     */
+    lubeReadyComfortFloorVagina: 0.08,
+    lubeReadyComfortFloorAnus: 0.12,
+    dryPenetrateDiscomfortPhys: 14,
+    dryPenetrateDiscomfortPsych: 10,
+    dryPenetrateArousalMult: 0.55,
+    /** Prep deposit amounts / costs (combat-seconds). */
+    prepSpitAmount01: 0.2,
+    prepLickAmount01: 0.3,
+    prepOilAmount01: 0.42,
+    prepSmearMinSourceWet: 0.12,
+    prepSmearTransferShare: 0.55,
+    prepSmearMaxTransfer01: 0.28,
+    prepSpitCostSeconds: 1.4,
+    prepLickCostSeconds: 2.6,
+    prepSmearCostSeconds: 2.2,
+    prepOilCostSeconds: 2.0,
+    /** NPC aggressor: multiply prep weight when target orifice is dry. */
+    npcAggressorPrepWhenDryMult: 3.6,
+    /** NPC aggressor: multiply dry penetrate weight (soft refuse). */
+    npcAggressorDryPenetrateMult: 0.16,
+    /** Rare cruel profiles may skip prep (roll under this). */
+    npcAggressorCruelDrySkipChance: 0.08,
+    /**
+     * Wall-clock pause while NPC aggressor is idle before auto-telegraph.
+     * Berserk shortens the window slightly.
+     */
+    npcAggressorIdleThinkBaseSeconds: 2.2,
+    npcAggressorIdleThinkMinSeconds: 1.2,
+    npcAggressorIdleThinkMaxSeconds: 3.5,
+    npcAggressorIdleThinkBerserkCut: 0.35,
+
+    /** ♂ aggressor finish acts — near-climax gate + strong site bias. */
+    finishEdgeFloor: 38,
+    finishArousalFloor: 32,
+    finishErectionFloor: 0.45,
+    finishActCostSeconds: 2.4,
+    finishBaseWeight: 0.9,
+    /** Multiplies finish candidates when near tip (vs continue penetrate). */
+    finishNearTipWeightMult: 3.2,
+
+    /**
+     * Bring-over — force victim climax when they are near tip.
+     * Resist success denies the climax (pending cleared).
+     */
+    bringOverEdgeFloor: 36,
+    bringOverArousalFloor: 30,
+    /** ♂ victim erection floor (♀ ignore). */
+    bringOverErectionFloor: 0.4,
+    bringOverActCostSeconds: 2.2,
+    bringOverBaseWeight: 0.85,
+    /** NPC weight mult when victim gate is open. */
+    bringOverNearTipWeightMult: 2.8,
+
+    /**
+     * ♀ aggressor self-finish — near tip, no site menu.
+     * Not resistable (aggressor's own climax).
+     */
+    selfFinishEdgeFloor: 36,
+    selfFinishArousalFloor: 30,
+    selfFinishActCostSeconds: 2.2,
+    selfFinishBaseWeight: 0.95,
+    selfFinishNearTipWeightMult: 3.0,
+
+    /**
+     * NPC aggressor escalation pacing (phase gates + soft fillers).
+     * Multipliers apply after base/appetite weights.
+     */
+    npcEscalation: {
+      /** Soft/hit filler mult while crotch still blocked (strip phase). */
+      stripPhaseSoftMult: 0.12,
+      stripPhaseHitMult: 0.1,
+      stripPhasePrepMult: 0.15,
+      stripPhasePenetrateMult: 0.08,
+      /** Soft/hit while orifice dry (prep phase). */
+      prepPhaseSoftMult: 0.18,
+      prepPhaseHitMult: 0.12,
+      prepPhasePenetrateMult: 0.22,
+      /** Soft/hit when access+lube ready. */
+      readyPhaseSoftMult: 1,
+      readyPhaseHitMult: 0.85,
+      /** Near finish gate: damp continue-play so finish wins more often. */
+      finishPhaseSoftMult: 0.28,
+      finishPhaseHitMult: 0.15,
+      finishPhasePenetrateMult: 0.55,
+      finishPhasePrepMult: 0.2,
+      finishPhaseStripMult: 0.12,
+      /** Optional (non-necessary) strip when already ready. */
+      optionalStripWeight: 0.22,
+      /** Continuity boost when repeating last penetrate mode. */
+      preferModeContinuityMult: 1.28,
+      /**
+       * ♂ Free penis once victim orifice cloth is clear and penis still covered.
+       * High enough to beat soft/hit fillers and outrank penetrate until freed.
+       */
+      freePenisWhenReadyWeight: 4.2,
+    },
+    /** Combat-seconds to shift trousers / crotch cloth aside. */
+    freePenisCostSeconds: 1.4,
+  },
+
+
+  /**
+   * Unarmed punch / kick / knee — flexibility reach, closed-hem taxes.
+   * reachMult = base + perFlex × flexibility (clamped).
+   * Flex 11 ≈ 0.84 (shoulder), 15 ≈ 1.00 (own head), 17 ≈ 1.08 (above head).
+   */
+  unarmedMelee: {
+    reachMultBase: 0.4,
+    reachMultPerFlex: 0.04,
+    reachMultMin: 0.55,
+    reachMultMax: 1.2,
+    /** Closed long/full hem (no slitHem): kick capped to this × attacker height. */
+    hemMaxReachHeightFrac: 0.48,
+    /** Force while wearing a closed robe/dress. */
+    hemKickForceMult: 0.65,
+    hemKneeForceMult: 0.75,
+    /** Added to attacker miss chance (still clamped to miss min/max). */
+    kickMissChanceAdd: 0.06,
+    kneeMissChanceAdd: 0.02,
   },
 
   /**
@@ -975,7 +1691,15 @@ export const COMBAT_TUNING = {
     takeHitBasic: 0.35,
     /** Scales with attacker attackValue (normalized softly). */
     takeHitForceScale: 0.045,
-    /** How much part vitality weight amplifies shock (neck >> foot). */
+    /**
+     * Part shock from shockWeight / woundHp.incapacityBudget (neck/head → 1).
+     * partShock = clamp(takeHitShockFloor + norm × this, floor, ceil).
+     */
+    takeHitShockScale: 0.7,
+    takeHitShockFloor: 0.55,
+    takeHitShockMin: 0.5,
+    takeHitShockMax: 1.65,
+    /** @deprecated use takeHitShockScale — was vitalityWeight/14 path. */
     takeHitVitalityScale: 0.55,
     /** Soft armor / bare flesh: more kinetic shock than plate. */
     takeHitSoftShockMult: 1.35,
@@ -1008,4 +1732,133 @@ export const COMBAT_TUNING = {
 
   /** Shield durability loss on successful block (port CalcShieldDurabilityLoss). */
   shieldWearScale: 0.05, // old /20 → 0.05
+
+  /**
+   * ≤10s physical encounter cadence (Battleground lab first slice).
+   * Logical land times at k·P (first land at P, not t=0). QTE wall-clock
+   * is separate — open at land − duration so the square collapses into land.
+   * Base periods are ~30% faster than the original FE-feel table (×0.7).
+   */
+  encounter: {
+    remainingSecondsMin: 1,
+    remainingSecondsMax: 10,
+    remainingSecondsDefault: 10,
+    /** Delay victim’s next land(s) after an unresolved wounding connect. */
+    pushBackSeconds: 1,
+    /**
+     * Defender first land = P + max(minSeconds, periodFraction × P), then
+     * every P — clock from encounter start (not after attacker’s first land).
+     */
+    defenderFirstDelay: {
+      minSeconds: 1,
+      periodFraction: 0.3,
+    },
+    /**
+     * Per-swing timing jitter: each gap is P × (1 + u), u ∈ [−j, +j].
+     * Default 0.2 → up to ±20% longer/shorter than nominal P (independent per attack).
+     * 0 = metronomic. Preview omits RNG; live Run passes rng into buildEncounterSchedule.
+     */
+    periodJitter: 0.2,
+    /** Pivot for SPD/Reflex → period mult (≈ rhythm competence pivot). */
+    statPivot: 12,
+    attacker: {
+      speedWeight: 0.75,
+      reflexWeight: 0.25,
+    },
+    defender: {
+      speedWeight: 0.25,
+      reflexWeight: 0.75,
+    },
+    /** Clamp on 1 / weighted(stat/pivot). */
+    statMultMin: 0.55,
+    statMultMax: 1.85,
+    condition: {
+      armExp: 0.85,
+      staminaExp: 0.7,
+      bloodExp: 0.55,
+      /** conditionScore 0 → this; healthy 1 → 1.0 */
+      maxSlowdown: 2.15,
+      scoreFloor: 0.22,
+    },
+    /** weightMult = 1 + (sizeFactor − 1) × scale (+ twoHandBonus if 2H). */
+    weightScale: 0.22,
+    twoHandBonus: 0.08,
+    periodMin: 0.8,
+    periodMax: 6.0,
+    /** Soft floors so light blades keep multi-cut feel when wrecked. */
+    periodFloorByWeaponType: {
+      dagger: 0.95,
+      throwingKnife: 0.98,
+      '1hSword': 1.3,
+      unequipped: 0.8,
+      punch: 0.8,
+    } as Record<string, number>,
+    /**
+     * Healthy baseline seconds between land attempts (before SPD/condition).
+     * ~30% faster than the prior table (×0.7). Daggers multi in 10s; spears/axes fewer.
+     */
+    basePeriodByWeaponType: {
+      dagger: 1.4,
+      throwingKnife: 1.47,
+      '1hSword': 1.96,
+      '2hSword': 2.59,
+      '1hAxe': 2.31,
+      '2hAxe': 3.08,
+      throwingAxe: 2.17,
+      '1hMace': 2.17,
+      '2hMace': 2.8,
+      flail: 2.45,
+      staff: 2.38,
+      lance: 2.8,
+      ilianLance: 2.73,
+      javelin: 2.45,
+      shortbow: 3.5,
+      recurveBow: 3.64,
+      longbow: 4.06,
+      unequipped: 1.09,
+      punch: 1.09,
+      shield: 2.52,
+      anima: 4.2,
+      light: 4.2,
+      dark: 4.2,
+      staffMagic: 4.2,
+    } as Record<string, number>,
+    basePeriodDefault: 2.1,
+    /**
+     * Collapsing-square duration from attack period P (seconds).
+     * Stance / competence / SPD still scale proportionally around this base;
+     * relativeMult* clamps warrior-vs-warrior disparity on similar weapons.
+     */
+    qteFromPeriod: {
+      /** Neutral collapse spans this fraction of P (ms = P×1000×fraction). */
+      periodFraction: 0.48,
+      minMs: 420,
+      maxMs: 2400,
+      /** After proportional scalers, clamp vs period base. */
+      relativeMultMin: 0.72,
+      relativeMultMax: 1.28,
+      /** Absolute floor after all scaling (legacy rhythm floor was 350). */
+      absoluteFloorMs: 350,
+    },
+  },
+
+  /**
+   * Fighting styles — counter-aim matrix + per-aim miss boons/banes.
+   * See fightingStyles.ts / pickCounterAim.ts.
+   */
+  fightingStyle: {
+    /** Scales exposureReact weights when blending opposite-line counters. */
+    exposureReactScale: 1,
+    /** Minimum weight so every aim remains possible. */
+    aimWeightFloor: 0.08,
+    /** Clamp additive miss mods from style boons/banes. */
+    aimMissModMin: -0.08,
+    aimMissModMax: 0.1,
+    /**
+     * Wisdom only eases discipline when style discipline ≥ this
+     * (hopeless / brigand stay haphazard).
+     */
+    wisdomDisciplineFloor: 0.35,
+    wisdomPivot: 12,
+  },
 } as const;

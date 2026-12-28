@@ -12,12 +12,17 @@
  * Flags:
  *   --chain     Run shoulder → kiss → groin in sequence (shared meters)
  *   --pair ID   Only one pair (default: all)
- *   --bond ID   cold | warm | lovers (default: all)
+ *   --bond ID   stranger | cold | warm | lovers (default: all)
  *   --json      Machine-readable summary lines
  */
 
 import { getDetailedCharacter } from '../src/data/detailedPlaceholderCharacters.ts';
 import { getCombatCastInventory } from '../src/data/starters/combatCastInventory.ts';
+import {
+  applyNonHostileBondPreset,
+  BOND_PRESET_ORDER,
+  type NonHostileBondKind,
+} from '../src/data/lewd/bondPresets.ts';
 import type { Unit as DetailedUnit } from '../src/types/characters.ts';
 import type { Item } from '../src/types/items.ts';
 import {
@@ -27,18 +32,9 @@ import {
 import { expandPreload } from '../src/utils/lewd/expandPreload.ts';
 import type { LewdChannel } from '../src/utils/lewd/lewdChannels.ts';
 import { resolveLewdChannels } from '../src/utils/lewd/resolveLewdMove.ts';
-import {
-  ensureBidirectional,
-  setLongTerm,
-  setShortTerm,
-  type RelationshipGraph,
-} from '../src/utils/social/relationshipState.ts';
-import type {
-  LongTermRelationshipId,
-  ShortTermRelationshipId,
-} from '../src/data/social/relationships.ts';
+import type { RelationshipGraph } from '../src/utils/social/relationshipState.ts';
 
-type BondKind = 'cold' | 'warm' | 'lovers';
+type BondKind = NonHostileBondKind;
 
 interface PairDef {
   id: string;
@@ -57,55 +53,6 @@ const PAIRS: PairDef[] = [
   { id: 'dorcas-natalie', proactiveId: 'unit_dorcas', recipientId: 'unit_natalie' },
   { id: 'kent-lyn', proactiveId: 'unit_kent', recipientId: 'unit_lyn' },
 ];
-
-const BOND_PRESETS: Record<
-  BondKind,
-  {
-    trust: number;
-    affection: number;
-    desire: number;
-    familiarity: number;
-    respect: number;
-    warmth: number;
-    desireHeat: number;
-    hurt: number;
-    suspicion: number;
-  }
-> = {
-  cold: {
-    trust: 25,
-    affection: 20,
-    desire: 5,
-    familiarity: 10,
-    respect: 40,
-    warmth: 0,
-    desireHeat: 0,
-    hurt: 0,
-    suspicion: 15,
-  },
-  warm: {
-    trust: 68,
-    affection: 70,
-    desire: 28,
-    familiarity: 50,
-    respect: 62,
-    warmth: 35,
-    desireHeat: 12,
-    hurt: 0,
-    suspicion: 0,
-  },
-  lovers: {
-    trust: 88,
-    affection: 90,
-    desire: 78,
-    familiarity: 80,
-    respect: 78,
-    warmth: 55,
-    desireHeat: 48,
-    hurt: 0,
-    suspicion: 0,
-  },
-};
 
 const SCENARIOS: ScenarioDef[] = [
   { id: 'shoulder_firm', preloadId: 'give_shoulder_rub', variantId: 'firm' },
@@ -131,34 +78,15 @@ function cloneItems(id: string): Record<string, Item> {
 
 function applyBondPreset(
   graph: RelationshipGraph,
-  a: DetailedUnit,
-  b: DetailedUnit,
+  recipient: DetailedUnit,
+  proactive: DetailedUnit,
   kind: BondKind
 ): RelationshipGraph {
-  const p = BOND_PRESETS[kind];
-  let g = ensureBidirectional(graph, a, b);
-  const lt: [LongTermRelationshipId, number][] = [
-    ['trust', p.trust],
-    ['affection', p.affection],
-    ['desire', p.desire],
-    ['familiarity', p.familiarity],
-    ['respect', p.respect],
-  ];
-  const st: [ShortTermRelationshipId, number][] = [
-    ['warmth', p.warmth],
-    ['desireHeat', p.desireHeat],
-    ['hurt', p.hurt],
-    ['suspicion', p.suspicion],
-  ];
-  for (const [id, v] of lt) {
-    g = setLongTerm(g, a, b, id, v);
-    g = setLongTerm(g, b, a, id, v);
-  }
-  for (const [id, v] of st) {
-    g = setShortTerm(g, a, b, id, v);
-    g = setShortTerm(g, b, a, id, v);
-  }
-  return g;
+  // Sim uses symmetric mirrors so pair order in PAIRS stays readable.
+  return applyNonHostileBondPreset(graph, recipient, proactive, kind, {
+    mirrorLt: 1,
+    mirrorSt: 1,
+  });
 }
 
 interface RunMetrics {
@@ -218,7 +146,7 @@ function runPhases(opts: {
     ...cloneItems(opts.pair.proactiveId),
     ...cloneItems(opts.pair.recipientId),
   };
-  let graph = applyBondPreset({}, proactive, recipient, opts.bond);
+  let graph = applyBondPreset({}, recipient, proactive, opts.bond);
   let encounter = createEncounterArousalState();
   let proactiveEncounter = createEncounterArousalState();
 
@@ -370,7 +298,7 @@ function parseArgs(argv: string[]) {
 
 const args = parseArgs(process.argv.slice(2));
 const pairs = PAIRS.filter((p) => !args.pair || p.id === args.pair);
-const bonds = (Object.keys(BOND_PRESETS) as BondKind[]).filter(
+const bonds = BOND_PRESET_ORDER.filter(
   (b) => !args.bond || b === args.bond
 );
 

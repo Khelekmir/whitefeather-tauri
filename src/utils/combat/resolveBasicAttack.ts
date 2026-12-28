@@ -15,7 +15,12 @@ import {
 import type { Item } from '../../types/items';
 import { applyArmorPanelHitWear } from '../items/panelDurability';
 import { getProtectingArmor, calcItemWeight } from '../items/resolveItem';
-import { calcMainhandAttackValue } from './calcAttackValue';
+import {
+  calcMainhandAttackValue,
+  usesUnequippedSkillPool,
+  type UnarmedKind,
+} from './calcAttackValue';
+import { assessUnarmedMelee } from './unarmedMelee';
 import { calcCombatDamage } from './calcCombatDamage';
 import {
   calcArmorDurabilityLoss,
@@ -40,29 +45,46 @@ import {
   ATTACK_MODE_LABELS,
   resolveBleedSplitForAttack,
 } from './damageTypes';
-import { calcTraumaPenalties } from './traumaFlags';
+import { calcTraumaPenalties, highestTrauma } from './traumaFlags';
 import {
   resolveShieldBlock,
   type BlockStyle,
   type ResolveShieldBlockResult,
 } from './resolveShieldBlock';
+import { resolveWoundTrauma } from './resolveWoundTrauma';
 import { skillTrainingAptitude } from './rhythmCompetence';
 import {
   calcSensoryPerformance,
   syncConcussionFlag,
 } from './sensoryPerformance';
-import { resolveAttackWeapon } from './limbAttack';
+import {
+  armSideForWeaponSlot,
+  resolveAttackWeapon,
+} from './limbAttack';
 import { COMBAT_TUNING, isOutfitSlot, isSoftMaterial } from './combatTuning';
 import {
   calcBloodCombatPenalties,
   getBloodStatus,
 } from './bloodVolume';
+import { getCannotStandCombatMods } from './effectiveMovement';
 import {
-  deriveHealthFromItemized,
   refreshBleedAfterInjury,
+  summarizeBleed,
 } from './deriveHealthPool';
 import { roundToThousandths } from './penalties';
 import { getBodypartVitality } from '../../data/combat/bodypartVitality';
+import {
+  formatIncapacitationCause,
+  syncCombatIncapacitation,
+} from './syncCombatIncapacitation';
+import { applyAcuteBleedTick } from './acuteBleedTick';
+import { COMBAT_LOG_TAG } from './combatLogTags';
+import {
+  applyWeaponDropToGround,
+  rollStunWeaponDrop,
+  type GroundWeaponDrop,
+  type StunDropResult,
+} from './weaponDisarm';
 
 export interface FighterState {
   unit: DetailedUnit;
@@ -103,6 +125,10 @@ export interface BasicAttackResult {
   /** Mutated copies — assign back into Battleground state */
   attacker: FighterState;
   defender: FighterState;
+  /** Stun-drop result when a wounding hit loosened the defender's weapon. */
+  stunDrop: StunDropResult | null;
+  /** Ground token created when stunDrop.dropped and disarmBankSide was set. */
+  groundDrop: GroundWeaponDrop | null;
   stance: StanceMatchupResult;
 }
 
@@ -153,6 +179,19 @@ export interface ResolveBasicAttackOptions {
    * Redirect counts overload at 50%. Defaults to flat.
    */
   blockStyle?: BlockStyle;
+  /**
+   * Lab / intentional unarmed: ignore equipped weapon for this swing.
+   * Uses unequipped skill; punch vs kick selects typeInfo (kick hits harder).
+   * Does not unequip inventory — weapon durability is skipped.
+   */
+  forceUnarmed?: UnarmedKind;
+  /**
+   * Which side's itemsById banks a stun-drop (Battleground left/right).
+   * When set and a stun-drop triggers, defender weapon is unequipped to ground.
+   */
+  disarmBankSide?: 'left' | 'right';
+  /** Skip stun-drop retention (labs). Default false. */
+  skipStunDisarm?: boolean;
 }
 
 /**
@@ -167,7 +206,7 @@ export function resolveBasicAttack(
   opts: ResolveBasicAttackOptions = {}
 ): BasicAttackResult {
   const attacker = deepCloneFighter(attackerIn);
-  const defender = deepCloneFighter(defenderIn);
+  let defender = deepCloneFighter(defenderIn);
   const log: string[] = [...(opts.prependLog ?? [])];
   const critMultiplier =
     opts.critMultiplier != null && opts.critMultiplier > 1
@@ -177,17 +216,45 @@ export function resolveBasicAttack(
   const atkBase = attacker.unit.combatStats.base;
   const defBase = defender.unit.combatStats.base;
 
+  const forceUnarmed = opts.forceUnarmed;
+  const unarmedAssess = forceUnarmed
+    ? assessUnarmedMelee({
+        kind: forceUnarmed,
+        attacker: attacker.unit,
+        defender: defender.unit,
+        itemsById: attacker.itemsById,
+        aim: attackTarget,
+      })
+    : null;
+  if (unarmedAssess) {
+    for (const n of unarmedAssess.notes) log.push(n);
+  }
+  const resolvedAim = unarmedAssess?.effectiveAim ?? attackTarget;
+
   const mainIdEquipped = attacker.unit.equipment.mainhand;
   const mainhandEquipped = mainIdEquipped
     ? attacker.itemsById[mainIdEquipped] ?? null
     : null;
-  const resolved = resolveAttackWeapon(attacker.unit, attacker.itemsById);
+  const resolved = forceUnarmed
+    ? {
+        slot: 'mainhand' as const,
+        weapon: null,
+        isOffhandSlot: false,
+        offhandSkillFactor: 1,
+        armSide: armSideForWeaponSlot(
+          'mainhand',
+          attacker.unit.combatStats.dominantHand
+        ),
+      }
+    : resolveAttackWeapon(attacker.unit, attacker.itemsById);
   const attackWeapon = resolved.weapon;
   const offId = attacker.unit.equipment.offhand;
   const offhand = offId ? attacker.itemsById[offId] ?? null : null;
   // Offhand "occupied" for grip: shield, or a weapon that is NOT the attacking weapon.
-  const offhandIsShield = offhand?.itemType === 'shield';
+  // Forced unarmed ignores held gear for grip (intentional fist/kick).
+  const offhandIsShield = !forceUnarmed && offhand?.itemType === 'shield';
   const offhandOccupied =
+    !forceUnarmed &&
     !!offhand &&
     (offhandIsShield ||
       (offhand.itemType === 'weapon' && resolved.slot === 'mainhand'));
@@ -199,6 +266,7 @@ export function resolveBasicAttack(
 
   const atkBlood = getBloodStatus(attacker.unit);
   const atkBloodPen = calcBloodCombatPenalties(atkBlood.remainingFraction);
+  const cannotStandMods = getCannotStandCombatMods(attacker.unit);
   const atk = calcMainhandAttackValue(
     atkBase,
     attacker.unit.combatStats.itemizedHealth,
@@ -210,13 +278,28 @@ export function resolveBasicAttack(
       bloodRemainingFraction: atkBlood.remainingFraction,
       bloodStaminaFactor: atkBloodPen.stamina,
       bloodAttackFactor: atkBloodPen.attack,
+      cannotStandAttackMult: cannotStandMods.attackMult,
     },
     {
       dominantHand: attacker.unit.combatStats.dominantHand ?? 'right',
       attackSlot: resolved.slot,
       offhandOccupied,
-    }
+    },
+    forceUnarmed ?? 'punch'
   );
+  if (forceUnarmed) {
+    const held = mainhandEquipped?.name;
+    log.push(
+      `${attacker.unit.name} unarmed ${forceUnarmed}${
+        held ? ` (ignores ${held})` : ''
+      }.`
+    );
+  }
+  if (cannotStandMods.cannotStand) {
+    log.push(
+      `${attacker.unit.name} strikes from the ground (no standing leverage · attack ×${cannotStandMods.attackMult.toFixed(2)}).`
+    );
+  }
   // Offhand-slot weapon: skill tax (competence / miss use effective skill elsewhere).
   if (resolved.isOffhandSlot && resolved.offhandSkillFactor < 1) {
     log.push(
@@ -241,6 +324,15 @@ export function resolveBasicAttack(
   } else if (critMultiplier > 1 && opts.overrideAttackValue != null) {
     // Ranged path already baked crit into override when desired.
   }
+  if (
+    unarmedAssess &&
+    unarmedAssess.forceMult < 0.999 &&
+    opts.overrideAttackValue == null
+  ) {
+    atk.attackValue = roundToThousandths(
+      atk.attackValue * unarmedAssess.forceMult
+    );
+  }
 
   const atkStance = attacker.unit.combatStats.currentStance;
   const defStance = defender.unit.combatStats.currentStance;
@@ -254,11 +346,13 @@ export function resolveBasicAttack(
   const atkSensory = calcSensoryPerformance(
     attacker.unit.combatStats.itemizedHealth
   );
-  const spillSkills = {
-    attackerWeaponSkill:
-      ((attacker.unit.combatStats.weaponSkill as Record<string, number>)[
+  const spillWeaponSkill = usesUnequippedSkillPool(atk.weaponType)
+    ? (attacker.unit.combatStats.weaponSkill.unequipped ?? 1)
+    : ((attacker.unit.combatStats.weaponSkill as Record<string, number>)[
         atk.weaponType
-      ] ?? 1) * resolved.offhandSkillFactor,
+      ] ?? 1);
+  const spillSkills = {
+    attackerWeaponSkill: spillWeaponSkill * resolved.offhandSkillFactor,
     attackerSkill: atkBase.skill * resolved.offhandSkillFactor,
     defenderCoverSkill:
       (defender.unit.combatStats.stanceSkill as Record<string, number>)[
@@ -272,14 +366,14 @@ export function resolveBasicAttack(
     );
   }
   const bodypart = pickBodyPartWithStance(
-    attackTarget,
+    resolvedAim,
     defStance.cover,
     opts.hitRatioOverride,
     opts.rng,
     spillSkills
   );
   const presented = summarizeRemappedAim(
-    attackTarget,
+    resolvedAim,
     defStance.cover,
     4,
     opts.hitRatioOverride,
@@ -291,16 +385,17 @@ export function resolveBasicAttack(
   log.push(formatMatchupPreview(stance));
   log.push(formatAimSpillPreview(spillSkills) + '.');
   log.push(
-    `${attackTarget} aim vs ${defStance.cover} presents: ${presented
+    `${resolvedAim} aim vs ${defStance.cover} presents: ${presented
       .map((p) => `${formatBodyPartLabel(p.part)} ${(p.ratio * 100).toFixed(0)}%`)
       .join(', ')}.`
   );
   log.push(
-    `${attacker.unit.name} attacks ${defender.unit.name} (${attackTarget} aim) → hits ${formatBodyPartLabel(bodypart)}${
+    `${attacker.unit.name} attacks ${defender.unit.name} (${resolvedAim} aim) → hits ${formatBodyPartLabel(bodypart)}${
       critMultiplier > 1 ? ` [CRIT ×${critMultiplier}]` : ''
     }.`
   );
   if (
+    !forceUnarmed &&
     mainhandEquipped &&
     mainhandEquipped.itemType === 'weapon' &&
     !attackWeapon &&
@@ -340,7 +435,7 @@ export function resolveBasicAttack(
       (offShield ? getItemTemplate(offShield.templateId)?.shieldType : null) ??
       null;
     blockChanceForRoll = modifyBlockChance(blockStats.chance, {
-      aim: attackTarget,
+      aim: resolvedAim,
       shieldTypeId,
     });
   }
@@ -379,7 +474,7 @@ export function resolveBasicAttack(
     const styleLabel =
       blockStyle === 'redirect' ? 'redirecting' : 'flat';
     log.push(
-      `${defender.unit.name} BLOCKS with shield (${how}, ${styleLabel}, capacity ${blockStats.value.toFixed(2)}) — aimed part covered; armor mit skipped.`
+      `${COMBAT_LOG_TAG.block} ${defender.unit.name} BLOCKS with shield (${how}, ${styleLabel}, capacity ${blockStats.value.toFixed(2)}) — aimed part covered; armor mit skipped. · no aimed wound`
     );
     if (shieldBlock.withinCapacity) {
       log.push(
@@ -415,15 +510,17 @@ export function resolveBasicAttack(
     }
   } else if (blockStats.hasShield && blockOutcome !== 'skip') {
     log.push(
-      `${defender.unit.name} fails to block (p=${blockChanceForRoll.toFixed(2)}, roll=${dmg.blockRoll.toFixed(2)}).`
+      `${COMBAT_LOG_TAG.blockFail} ${defender.unit.name} fails to block (p=${blockChanceForRoll.toFixed(2)}, roll=${dmg.blockRoll.toFixed(2)}).`
     );
   } else if (blockStats.hasShield && blockOutcome === 'skip') {
-    log.push(`${defender.unit.name} mistimes the shield — no block.`);
+    log.push(
+      `${COMBAT_LOG_TAG.blockFail} ${defender.unit.name} mistimes the shield — no block.`
+    );
   }
 
   if (!dmg.blocked && dmg.glance?.glanced) {
     log.push(
-      `Glancing blow on ${dmg.glance.layerName ?? 'armor'} (${dmg.glance.reason ?? dmg.glance.armorClass}) — wound ×${dmg.glance.fraction}.`
+      `${COMBAT_LOG_TAG.glance} Glancing blow on ${dmg.glance.layerName ?? 'armor'} (${dmg.glance.reason ?? dmg.glance.armorClass}) — wound ×${dmg.glance.fraction} (HP barely moves on limb/armor chips).`
     );
   } else if (!dmg.blocked && dmg.glance && !dmg.glance.glanced && dmg.glance.armorClass) {
     if (dmg.glance.coverageRoll != null) {
@@ -474,6 +571,31 @@ export function resolveBasicAttack(
       );
     }
 
+    const woundTrauma = resolveWoundTrauma({
+      itemized: defender.unit.combatStats.itemizedHealth,
+      bodypart,
+      damagePercent: dmg.damagePercent,
+      attackValue: atk.attackValue,
+      attackMode,
+      apply: true,
+    });
+    if (woundTrauma.upgraded) {
+      log.push(
+        `${formatBodyPartLabel(bodypart)} trauma → ${woundTrauma.applied} (wound severity ${woundTrauma.severityScore.toFixed(2)}${
+          woundTrauma.desired !== woundTrauma.gated
+            ? `; force-gated from ${woundTrauma.desired}`
+            : ''
+        }).`
+      );
+    } else if (
+      woundTrauma.desired !== 'none' &&
+      woundTrauma.gated === 'none'
+    ) {
+      log.push(
+        `${formatBodyPartLabel(bodypart)}: severity suggested ${woundTrauma.desired}, but attack force is below the trauma floor.`
+      );
+    }
+
     // Thrust → possible heart/lung pierce (hard chest armor deters).
     const organ = resolveOrganPierce({
       defender: defender.unit,
@@ -497,27 +619,57 @@ export function resolveBasicAttack(
     }
   }
 
-  const blood = getBloodStatus(defender.unit);
-  const bloodPen = calcBloodCombatPenalties(blood.remainingFraction);
-  const derived = deriveHealthFromItemized(
-    defender.unit.combatStats.itemizedHealth,
-    defBase.health,
-    defBase.bloodLoss ?? 0,
-    bloodPen.vitality
-  );
-  defBase.healthCurrent = derived.healthCurrent;
-
   const vit = getBodypartVitality(bodypart);
-  log.push(
-    `${formatBodyPartLabel(bodypart)} health ${prevPart.toFixed(2)} → ${part.health.toFixed(2)} (vitality weight ${vit.vitalityWeight}, bleed ${vit.bleedCriticality}).`
-  );
-  log.push(
-    `Compiled HP ${prevPool.toFixed(1)} → ${defBase.healthCurrent.toFixed(1)}/${defBase.health} (part vitality ${(derived.vitalityRatio * 100).toFixed(1)}%, blood ${(blood.remainingFraction * 100).toFixed(0)}% of ${blood.volumeLiters.toFixed(2)} L).`
-  );
-  if (derived.totalBleedRate > 0) {
+  let sync = syncCombatIncapacitation(defender.unit);
+  const bleedNow = summarizeBleed(defender.unit.combatStats.itemizedHealth);
+  const bloodBeforeAcute = getBloodStatus(defender.unit);
+
+  // Compact connect summary (wound path). Blocked hits keep earlier block lines.
+  if (!dmg.blocked) {
+    const traumaBit =
+      dmg.damagePercent > 0
+        ? (() => {
+            const t = highestTrauma(
+              defender.unit.combatStats.itemizedHealth[bodypart]
+            );
+            return t !== 'none' ? ` · trauma ${t}` : '';
+          })()
+        : '';
     log.push(
-      `Bleed rate now ${derived.totalBleedRate.toFixed(2)} (${vit.bleedCriticality} tier on ${formatBodyPartLabel(bodypart)}).`
+      `${COMBAT_LOG_TAG.wound} ${formatBodyPartLabel(bodypart)} ${(prevPart * 100).toFixed(0)}%→${(part.health * 100).toFixed(0)}% (Δ${(dmg.damagePercent * 100).toFixed(1)}%)${traumaBit} · HP ${prevPool.toFixed(1)}→${sync.healthCurrent.toFixed(1)}/${sync.healthCap} · bleed rate ${bleedNow.totalBleedRate.toFixed(2)}.`
     );
+  }
+
+  log.push(
+    `${formatBodyPartLabel(bodypart)} health ${prevPart.toFixed(2)} → ${part.health.toFixed(2)} (shock weight ${vit.shockWeight}, bleed ${vit.bleedCriticality}).`
+  );
+  log.push(
+    `Wound HP ${prevPool.toFixed(1)} → ${sync.healthCurrent.toFixed(1)}/${sync.healthCap} (shock ${sync.shockLoad.toFixed(1)}/${COMBAT_TUNING.woundHp.incapacityBudget}, ${(sync.hpFraction * 100).toFixed(1)}% · blood ${(bloodBeforeAcute.remainingFraction * 100).toFixed(0)}% of ${bloodBeforeAcute.volumeLiters.toFixed(2)} L).`
+  );
+  if (sync.becameIncapacitated && sync.cause) {
+    log.push(
+      `${defender.unit.name} is incapacitated — ${formatIncapacitationCause(sync.cause)}.`
+    );
+  } else if (sync.recovered) {
+    log.push(`${defender.unit.name} is no longer incapacitated.`);
+  }
+  if (bleedNow.totalBleedRate > 0) {
+    const lPerMin =
+      bleedNow.totalBleedRate * COMBAT_TUNING.bleedToBloodLossScale;
+    log.push(
+      `Bleed rate now ${bleedNow.totalBleedRate.toFixed(2)} (≈${lPerMin.toFixed(3)} L/min · ${vit.bleedCriticality} on ${formatBodyPartLabel(bodypart)}).`
+    );
+  }
+
+  // Acute bleed: short tickBleed so volume inches without waiting for Pass.
+  if (dmg.damagePercent > 0 && bleedNow.totalBleedRate > 0) {
+    const acute = applyAcuteBleedTick(defender);
+    if (acute.minutes > 0) {
+      defender.unit = acute.fighter.unit;
+      defender.itemsById = acute.fighter.itemsById;
+      for (const line of acute.log) log.push(line);
+      sync = syncCombatIncapacitation(defender.unit);
+    }
   }
 
   // —— Gear pressure: on block, chip the shield; else armor panels ——
@@ -710,7 +862,13 @@ export function resolveBasicAttack(
     defBase.skill,
     defender.unit.combatStats.itemizedHealth
   );
-  const skillKey = atk.weaponType as WeaponTypeId;
+  // Punch/kick/knee train unequipped (shared unarmed pool).
+  const skillKey: WeaponTypeId =
+    atk.weaponType === 'punch' ||
+    atk.weaponType === 'kick' ||
+    atk.weaponType === 'knee'
+      ? 'unequipped'
+      : (atk.weaponType as WeaponTypeId);
   const weaponBump = train.weaponSkillBumpOnHit * atkApt;
   const strikeBump = train.strikeSkillBumpOnHit * atkApt;
   const coverBump = train.coverSkillBumpOnHit * defApt;
@@ -732,6 +890,35 @@ export function resolveBasicAttack(
     `Training: ${attacker.unit.name} ${skillKey}/strike +${weaponBump.toFixed(3)}/+${strikeBump.toFixed(3)} (SKL apt ×${atkApt.toFixed(2)}); ${defender.unit.name} cover +${coverBump.toFixed(3)} (×${defApt.toFixed(2)}).`
   );
 
+  // —— Stun-drop disarm (face / groin / gut / weapon hand) ——
+  let stunDrop: StunDropResult | null = null;
+  let groundDrop: GroundWeaponDrop | null = null;
+  if (!opts.skipStunDisarm && !dmg.blocked && dmg.damagePercent > 0) {
+    stunDrop = rollStunWeaponDrop(
+      defender,
+      bodypart,
+      dmg.damagePercent,
+      opts.rng ?? Math.random
+    );
+    for (const line of stunDrop.log) log.push(line);
+    if (stunDrop.dropped && stunDrop.slot && opts.disarmBankSide) {
+      const dropped = applyWeaponDropToGround(
+        defender,
+        stunDrop.slot,
+        opts.disarmBankSide
+      );
+      defender = dropped.fighter;
+      groundDrop = dropped.drop;
+      for (const line of dropped.log) log.push(line);
+    } else if (stunDrop.dropped && stunDrop.slot && !opts.disarmBankSide) {
+      // No bank side (non-lab callers): still unequip; caller may not track ground.
+      const dropped = applyWeaponDropToGround(defender, stunDrop.slot, 'left');
+      defender = dropped.fighter;
+      groundDrop = dropped.drop;
+      for (const line of dropped.log) log.push(line);
+    }
+  }
+
   return {
     log,
     bodypart,
@@ -749,6 +936,8 @@ export function resolveBasicAttack(
     defenderStaminaLoss,
     attacker,
     defender,
+    stunDrop,
+    groundDrop,
     stance,
   };
 }

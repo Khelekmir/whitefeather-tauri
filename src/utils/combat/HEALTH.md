@@ -10,8 +10,8 @@
 | **Bruise** | `itemizedHealth[part].bruise` | Lasting contusion **deposited** by internal trauma; persists after bleed clots (**days**); vulnerary ×4 fade; lowers lewd preferredIntensity |
 | **Lodged arrow** | `itemizedHealth[part].lodgedArrow` | Shaft in wound: plugs external rate; movement raises internal; extract spikes by head style × material |
 | **Heart / lungs** | `combatStats.organs` | Integrity 1→0; thrust pierce if hard chest armor does not deter |
-| **Incapacitated** | `combatStats.incapacitated` | Set on heart pierce — downed, not dead (magical healing later) |
-| **Sprain / fracture / broken** | boolean flags | **Independent of health** (narrative or future rolls). Highest per part. Lower body → mobility/dodge; arms → attack/parry/block; chest **broken** → stamina drain ↑ + global combat ×0.88 |
+| **Incapacitated** | `combatStats.incapacitated` | Downed (not dead): wound HP empty, blood collapse (~40% lost), or heart trauma |
+| **Sprain / fracture / broken** | boolean flags | **Independent of health**. Auto from wounding connects (`resolveWoundTrauma`: damage% × mode bias + attackValue floors) and shield-arm overload; lab can set too. Highest per part. Lower body → mobility/dodge; arms → attack/parry/block; chest **broken** → stamina drain ↑ + global combat ×0.88 |
 | **Concussed** | `itemizedHealth.head.concussed` | Synced when **head.health ≤ 0.5**. Impairs **skill-gated** performance (`skillMult`: ×0.90 at threshold → ×0.62 at head=0). Clears when head heals above threshold. See `sensoryPerformance.ts`. |
 | **Eyes / ears** | part health | Damaged eyes/ears cut **accuracy** (`accuracyMult`). Ears also tax dodge balance. Combined with concussion as `focusMult` for melee competence / ranged accuracy / aim spill. |
 | **Arm / hand health** | shoulder→hand L/R | Strong **attack power** mult via `limbAttack.ts` (side-aware + handedness). Ruined part on a side zeros that side. Two-hand: worse arm; optional one-hand fallback. |
@@ -19,13 +19,18 @@
 | **Blood loss** | `base.bloodLoss` | Liters lost from **both** bleed channels over time |
 
 ```text
-vitalityRatio   = Σ (part.health × vitalityWeight) / Σ weights
-bloodRemaining  = (bloodVolume − bloodLoss) / bloodVolume
-healthCurrent   = vitalityRatio × healthCap × bloodVitalityFactor(severe+)
+damage_i      = 1 − part.health
+contrib_i     = shockWeight_i × damage_i ^ damageExp
+shockLoad     = Σ contrib_i
+hpFraction    = clamp(1 − shockLoad / incapacityBudget, 0, 1)
+healthCurrent = hpFraction × healthCap
+bloodRemaining = (bloodVolume − bloodLoss) / bloodVolume   // parallel track
 ```
 
-Blood loss **plummets stamina** to **0 at ~40% lost** (collapse / faint). **Death at ~50% lost**.  
-**Hypovolemia** slows bleed flow as blood is lost (non-arterial slows hard in the 40–50% band; no hard cap). Slower flow (care + hypo) also **hastens clotting**. HP only soft-touches at severe+ — foot wounds still matter via limp/dodge.
+Wound HP is **purely from itemized damage** (convex curve so nicks chip little and ruins chunk). Tuners: `COMBAT_TUNING.woundHp` + `shockWeight` on `bodypartVitality`. Ruined **neck or head** alone empties the bar; leg+arm+chest can too; foot alone barely moves HP.
+
+**Either** wound HP ≤ 0 **or** blood collapse (~40% lost) → `incapacitated` (downed). Heart trauma also keeps the flag. **Death at ~50% blood lost**.  
+Blood loss **plummets stamina** to **0 at collapse**. **Hypovolemia** slows bleed flow (non-arterial slows hard in the 40–50% band). Blood does **not** soft-multiply wound HP.
 
 ## Blood volume (`bloodVolume.ts`)
 
@@ -45,7 +50,7 @@ Clamped to ~2.5–7.5 L for fantasy humans.
 | **stamina** | Plummets with loss; **0 at fatal (~40% lost)** + pool depleted on tick |
 | **attack** | Mild fade after ~12% lost |
 | **mobility / dodge** | Mild wooziness, stacked with part-health limp |
-| **vitality** | Soft HP factor only at severe+ |
+| **vitality** | Deprecated for HP (wound bar is independent); kept on penalty object for older callers |
 
 Hemorrhage classes (UI): none (0 lost) / slight (&gt;0–&lt;8%) / mild / moderate / severe / critical.
 
@@ -92,14 +97,16 @@ Internal bleed is the **acute hemorrhage**. Bruise is the **lasting receipt** �
 
 ## Bleed over time (`tickBleed`)
 
-Each minute:
+Each minute (also a short **acute** slice after wounding connects: `acuteBleedTickMinutes`, default 0.5):
 
 1. `bloodLoss += totalBleedRate × dt × bleedToBloodLossScale` (**liters**) — external + internal rates
 2. Direct stamina point drain from total bleed rate
 3. **Cloth soil** — **external** bleed only (`bleedClothSoil.ts`)
 4. Clot both channels (internal slower; vulnerary partial)
 5. **Natural heal** `part.health` (bandage / vulnerary accelerate) — see below
-6. Recompile HP with blood vitality factor
+6. Recompile wound HP + sync incapacitation (`syncCombatIncapacitation`)
+
+Connect logs include a `[wound]` one-liner (part Δ, trauma, HP Δ, bleed rate). Lab bleed UI shows ≈ L/min; Pass 1/5 still drives larger volume/heal swings. Light glance bleeds need Pass or many hits to move the blood bar.
 
 ## Natural healing + care (`woundCare.ts`)
 
@@ -119,8 +126,13 @@ Each minute:
 ## Files
 
 - `bloodVolume.ts` — volume, fraction, penalties  
-- `bodypartVitality.ts` — part weights + bleed tiers  
-- `deriveHealthPool.ts` — compile HP  
+- `bodypartVitality.ts` — `vitalityWeight` (hit stamina) + `shockWeight` (wound HP) + bleed tiers  
+- `deriveHealthPool.ts` — compile wound HP from shock budget  
+- `syncCombatIncapacitation.ts` — HP / blood / heart → `incapacitated`  
+- `resolveWoundTrauma.ts` — auto sprain/fracture/broken on wounding connects  
+- `acuteBleedTick.ts` — post-hit short `tickBleed` for volume pacing  
 - `tickBleed.ts` — time passage (bleed + heal)  
 - `woundCare.ts` — natural heal rates, bandage / vulnerary apply  
 - `performanceFromItemized.ts` — mobility/dodge from **wounds**  
+- `combatLogTags.ts` — `[wound]` `[glance]` `[dodge]` `[parry]` `[miss]` `[block]` tags  
+- Smoke: `smokeWoundHp`, `smokeWoundTrauma`, `smokeTakeHitShock`, `smokeAcuteBleedTick`, `smokeCombatLogTags`

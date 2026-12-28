@@ -35,6 +35,12 @@ import { applyExpressionBiasToDeltas } from '../../data/social/emotionExpression
 import { levelsFromUnit } from './resolveMood';
 import { physicalAttractionHeatMult } from '../lewd/physicalAttraction';
 import {
+  effectiveAllure,
+  presentationHeatMult,
+} from '../lewd/clothingPresentation';
+import type { Item } from '../../types/items';
+import { applyExclusiveInterestOnAccrual } from './exclusiveInterest';
+import {
   canAccrueSexualDesire,
   getEdge,
   type RelationshipGraph,
@@ -70,6 +76,11 @@ export interface ResolveBeatEffectsInput {
   qualityByUnitId?: Record<string, number>;
   /** Waive outclassed self-hit when partners react with pride. */
   prideInPartner?: boolean;
+  /** Wardrobes for clothing presentation on emitDesire (optional). */
+  primaryItemsById?: Record<string, Item>;
+  partnerItemsById?: Record<string, Item>;
+  /** Cast map for exclusive interest third-party cool/guilt. */
+  unitsById?: Record<string, DetailedUnit>;
 }
 
 export interface ResolveBeatEffectsResult {
@@ -93,6 +104,10 @@ function zeroFelt(): FeltVector {
 function durationScale(minutes: number): number {
   const ref = T.durationRefMinutes;
   return Math.sqrt(Math.max(0.25, minutes / ref));
+}
+
+function clamp01(n: number): number {
+  return Math.max(0, Math.min(1, n));
 }
 
 function snap(n: number): number {
@@ -473,13 +488,20 @@ export function resolveBeatEffects(
     emitObserverOf(primary, partner, feltP);
     emitObserverOf(partner, primary, feltO);
 
+    const itemsFor = (unit: DetailedUnit): Record<string, Item> | undefined => {
+      if (unit.id === primary.id) return input.primaryItemsById;
+      if (partner && unit.id === partner.id) return input.partnerItemsById;
+      return undefined;
+    };
     const emitDesire = (from: DetailedUnit, to: DetailedUnit, felt: FeltVector) => {
       // SoftCap room (native or erodable F→F) — not the hard native-flag gate.
       const edge = input.relationships
         ? getEdge(input.relationships, from.id, to.id)
         : null;
       if (!canAccrueSexualDesire(from, to, edge)) return;
-      const beauty = physicalAttractionHeatMult(from, to);
+      const beauty =
+        physicalAttractionHeatMult(from, to) *
+        presentationHeatMult(effectiveAllure(to, itemsFor(to)));
       const d =
         (FELT_TO_ST.intimacy.desireHeat ?? 0) *
         felt.intimacy *
@@ -488,6 +510,38 @@ export function resolveBeatEffects(
       const w = (FELT_TO_ST.intimacy.warmth ?? 0) * felt.intimacy * dScale;
       pushST(plan, from.id, to.id, 'desireHeat', d, true);
       pushST(plan, from.id, to.id, 'warmth', w, true);
+
+      // Intimate (non-trivial intimacy felt): cool other heats + guilt commitments.
+      const unitsById = input.unitsById;
+      if (
+        unitsById &&
+        input.relationships &&
+        felt.intimacy >= 0.35 &&
+        d > 0.5
+      ) {
+        const before = input.relationships;
+        const ex = applyExclusiveInterestOnAccrual({
+          graph: before,
+          feeler: from,
+          partner: to,
+          unitsById,
+          accruedHeat: d,
+          skinshipOnly: false,
+          intimacyScale01: clamp01(felt.intimacy),
+        });
+        for (const [oid, other] of Object.entries(unitsById)) {
+          if (oid === from.id || oid === to.id) continue;
+          const e0 = getEdge(before, from.id, oid);
+          const e1 = getEdge(ex.graph, from.id, oid);
+          if (!e1) continue;
+          const heatDelta =
+            e1.shortTerm.desireHeat - (e0?.shortTerm.desireHeat ?? 0);
+          const guiltDelta = e1.shortTerm.guilt - (e0?.shortTerm.guilt ?? 0);
+          if (heatDelta) pushST(plan, from.id, oid, 'desireHeat', heatDelta, true);
+          if (guiltDelta) pushST(plan, from.id, oid, 'guilt', guiltDelta, false);
+          void other;
+        }
+      }
     };
     emitDesire(primary, partner, feltP);
     emitDesire(partner, primary, feltO);

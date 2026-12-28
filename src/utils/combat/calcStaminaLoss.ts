@@ -66,8 +66,22 @@ export function calcAttackerSwingStamina(input: {
 }
 
 /**
+ * Part shock mult from wound shockWeight (aligned with wound-HP budget).
+ * Neck/head ≈ full budget → top of band; foot stays near the floor.
+ */
+export function takeHitPartShockMult(bodypart: BodyPartId): number {
+  const vit = getBodypartVitality(bodypart);
+  const budget = Math.max(1e-6, COMBAT_TUNING.woundHp.incapacityBudget);
+  const norm = Math.max(0, Math.min(1, vit.shockWeight / budget));
+  const raw = S.takeHitShockFloor + norm * S.takeHitShockScale;
+  return roundToThousandths(
+    Math.max(S.takeHitShockMin, Math.min(S.takeHitShockMax, raw))
+  );
+}
+
+/**
  * Defender stamina for absorbing a landed hit (no successful dodge/parry yet).
- * Graded by part vitality criticality, attack force, CON mismatch, and surface.
+ * Graded by part shockWeight, attack force, CON mismatch, and surface.
  */
 export function calcDefenderHitStamina(input: {
   attacker: DetailedUnit;
@@ -84,10 +98,7 @@ export function calcDefenderHitStamina(input: {
   const defCon = Math.max(1, defender.combatStats.base.constitution);
   const conRatio = Math.sqrt(atkCon / defCon);
 
-  const vit = getBodypartVitality(bodypart);
-  // Normalize vitality weight (~1–14) into a ~0.5–1.6 shock band
-  const partShock =
-    0.55 + (vit.vitalityWeight / 14) * S.takeHitVitalityScale * 1.2;
+  const partShock = takeHitPartShockMult(bodypart);
 
   const forceShock = 1 + Math.sqrt(Math.max(0, attackValue)) * S.takeHitForceScale;
   // Fresh damage on the part also shocks more than a tap on already-dead meat

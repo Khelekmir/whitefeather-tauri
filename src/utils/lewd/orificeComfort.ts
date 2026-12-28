@@ -7,7 +7,11 @@
  * (surprise one finger ≠ ruin; surprise two/large is harsher).
  */
 
-import type { Unit as DetailedUnit } from '../../types/characters';
+import type {
+  OrificeCapacityBand,
+  Unit as DetailedUnit,
+} from '../../types/characters';
+import { createDefaultOrificeCapacity } from '../../types/characters';
 import {
   chainJumpSteps,
   dilationSoftCapForSizeClass,
@@ -30,6 +34,7 @@ import {
   type OrificePlayFamily,
   type OrificePlayState,
 } from './orificePlayState';
+import { orificePracticeMods } from './orificePractice';
 import { blendOrificeSlick } from './orificeSlick';
 
 export type OrificeActTier = 'tease' | 'probe' | 'insert';
@@ -66,6 +71,8 @@ export interface OrificeComfortResult {
   /** @deprecated alias of orificeTear for anal callers */
   analTear: boolean;
   analTearHealthLoss: number;
+  /** Accepting/coaxing probe|insert at/above plug-S rank — accrues practice. */
+  countsAsPractice: boolean;
   nextState: OrificePlayState;
   note: string;
 }
@@ -228,12 +235,25 @@ function dryThreshold(family: OrificePlayFamily): number {
     : T.orificePlay.vaginalDryThreshold;
 }
 
+function capacityBandForFamily(
+  recipient: DetailedUnit,
+  family: OrificePlayFamily
+): OrificeCapacityBand {
+  const cap = createDefaultOrificeCapacity(
+    recipient.lewdStats.static.orificeCapacity
+  );
+  return family === 'anal' ? cap.anal : cap.vaginal;
+}
+
 /**
  * Evaluate one orifice-targeting channel for ♀ recipient (v1).
+ * Pass `giver` so penis shaft class can use authored penisSize.
  */
 export function evaluateOrificeComfort(input: {
   channel: LewdChannel;
   recipient: DetailedUnit;
+  /** Penetrative giver — sizes penis shaft from appearance.penisSize. */
+  giver?: DetailedUnit | null;
   orificePlay?: OrificePlayByFamily;
   holdSeconds: number;
   feltWetness01?: number;
@@ -246,12 +266,25 @@ export function evaluateOrificeComfort(input: {
   const tier = classifyOrificeTier(input.channel, family);
   if (!tier) return null;
 
-  const sizeClass = insertableSizeClassFromChannel(input.channel);
+  const sizeClass = insertableSizeClassFromChannel(input.channel, {
+    giver: input.giver,
+  });
   if (!sizeClass) return null;
 
   const P = T.orificePlay;
   const state = getOrificePlayState(input.orificePlay, family);
-  const openCapacity = openCapacityRankFromDilation(state.dilation01);
+  const capacityBand = capacityBandForFamily(input.recipient, family);
+  const capacityBonus =
+    P.capacityBandBonus[capacityBand] ?? P.capacityBandBonus.average;
+  const stretchMultBand =
+    P.capacityBandStretchMult[capacityBand] ??
+    P.capacityBandStretchMult.average;
+  const practice = orificePracticeMods(input.recipient, family);
+  const stretchMult = stretchMultBand * practice.stretchMult;
+  const openCapacity =
+    openCapacityRankFromDilation(state.dilation01) +
+    capacityBonus +
+    practice.capacityBonus;
   const sRank = sizeRank(sizeClass);
   const fit = openCapacity - sRank;
   const jumpSteps = chainJumpSteps(openCapacity, sRank);
@@ -302,7 +335,10 @@ export function evaluateOrificeComfort(input: {
     band = 'forcing';
     const jumpPhys = Math.min(
       P.jumpPhysPerSecCap,
-      P.jumpPhysPerSecPerRank * Math.max(0.75, jumpSteps) * (sudden ? 1.25 : 1)
+      P.jumpPhysPerSecPerRank *
+        Math.max(0.75, jumpSteps) *
+        (sudden ? 1.25 : 1) *
+        practice.jumpPhysMult
     );
     physPerSec = Math.max(P.forcePhysPerSec * 0.55, jumpPhys);
     psychShare = P.jumpPsychShare;
@@ -320,7 +356,10 @@ export function evaluateOrificeComfort(input: {
     qualityMult =
       band === 'coaxing' ? P.qualityMult.coaxing : P.qualityMult.accepting;
     if (approaching) {
-      physPerSec = P.gentleStretchPhysPerSec * (0.65 + 0.35 * (intensity / 10));
+      physPerSec =
+        P.gentleStretchPhysPerSec *
+        stretchMult *
+        (0.65 + 0.35 * (intensity / 10));
       psychShare = 0.28;
     } else {
       // Settled at/below soft cap — distress eases so the next step can begin.
@@ -437,7 +476,13 @@ export function evaluateOrificeComfort(input: {
     family === 'anal' || family === 'vagina'
       ? ` · raw=${(raw01 * 100).toFixed(0)}%${orificeTear ? ' TEAR' : ''}`
       : '';
-  const note = `${family} ${tier} · ${sizeClass} · ${band} · dil=${(dilation01 * 100).toFixed(0)}%/${(softCap01 * 100).toFixed(0)}%cap fit=${fit.toFixed(1)} jump=${jumpSteps.toFixed(1)} lube=${(lube * 100).toFixed(0)}%${rawNote}`;
+  const note = `${family} ${tier} · ${sizeClass} · ${band} · ${capacityBand} · prac=${(practice.practice01 * 100).toFixed(0)}% · dil=${(dilation01 * 100).toFixed(0)}%/${(softCap01 * 100).toFixed(0)}%cap fit=${fit.toFixed(1)} jump=${jumpSteps.toFixed(1)} lube=${(lube * 100).toFixed(0)}%${rawNote}`;
+
+  const countsAsPractice =
+    !refuse &&
+    (band === 'accepting' || band === 'coaxing') &&
+    (tier === 'probe' || tier === 'insert') &&
+    sRank >= P.orificePractice.minPracticeSizeRank;
 
   return {
     family,
@@ -461,6 +506,7 @@ export function evaluateOrificeComfort(input: {
     orificeTearHealthLoss,
     analTear: family === 'anal' && orificeTear,
     analTearHealthLoss: family === 'anal' ? orificeTearHealthLoss : 0,
+    countsAsPractice,
     nextState: {
       ...state,
       dilation01,

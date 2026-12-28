@@ -8,7 +8,8 @@ function sexKey(sex: Sex): LewdSexKey {
 
 /**
  * Fill missing itemizedLewd entries from catalog defaults.
- * preference 1–10 (5 = neutral), prefIntensity ~3–6 from intimacy, maxIntensity from sens.
+ * preference 1–10 (**5 = neutral**; below 5 → psych debt — see preferenceLexicon),
+ * prefIntensity ~3–6 from intimacy, maxIntensity from sens.
  */
 export function defaultItemizedLewdForSex(sex: Sex): ItemizedLewd {
   const bits = lewdBits[sexKey(sex)];
@@ -45,6 +46,8 @@ export function hydrateItemizedLewd(unit: DetailedUnit): DetailedUnit {
       sensitivity: row.sensitivity ?? defaults[id]?.sensitivity ?? 1,
       prefIntensity: row.prefIntensity ?? defaults[id]?.prefIntensity ?? 3,
       maxIntensity: row.maxIntensity ?? defaults[id]?.maxIntensity ?? 8,
+      preferenceCoaxCap:
+        row.preferenceCoaxCap ?? defaults[id]?.preferenceCoaxCap,
     };
   }
   return {

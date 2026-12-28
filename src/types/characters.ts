@@ -201,6 +201,11 @@ export interface BaseCombatStats {
    * Distinct from `intelligence` (scholarship). Typical band ~2–18.
    */
   wisdom: number;
+  /**
+   * Hip/hamstring mobility for high kicks and contorted grapples.
+   * Typical band ~1–20; females generally higher. Gates kick reach vs height.
+   */
+  flexibility: number;
   healthCurrent: number;
   staminaCurrent: number;
   /**
@@ -331,6 +336,16 @@ export interface CombatStats {
    * 0 → full tax (×0.5); 1 → no tax. Raised by future offhand training.
    */
   offhandTraining: number;
+  /**
+   * School of fencing / counter-aim habits (see fightingStyles.ts).
+   * Drives NPC counter target pick + per-aim miss boons/banes.
+   */
+  fightingStyleId?: import('../data/combat/fightingStyles').FightingStyleId;
+  /**
+   * On a mount — broken-leg movement caps do not apply (cavalry / lab stub).
+   * Mount acquisition system fills this later; Battleground can toggle for tests.
+   */
+  mounted?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -456,7 +471,8 @@ export interface LewdExperience {
  *   7 broad · 8 very broad · 9–10 massive
  * - fitness: 0–1 sedentary soft · 2–3 soft/untoned · 4 gently soft · 5 average ·
  *   6 toned · 7 athletic · 8 labor-hard · 9–10 peak
- * - penisSize (stored; unused until visible): ~5 average · 6–7 above · 8+ large
+ * - penisSize (shaft band when visible/inserting; tip is a play phase):
+ *   ~5–6.4 average (plug L) · 6.5–7.7 soft imposing · 7.75+ imposing
  * - clothing `allure` (LewdStatic): 0–2 drab/armor · 3–4 plain · 5 ordinary ·
  *   6 flattering · 7 alluring · 8–9 striking · 10 dazzling
  */
@@ -478,17 +494,26 @@ export interface PhysicalAppearance {
   /** Physical fitness / tone 0–10. */
   fitness: number;
   /**
-   * Optional; not used in clothed attraction (invisible until exposed).
-   * Reserved for later desire/arousal when genital is visible.
+   * Optional shaft girth authoring (0–10). Unused in clothed attraction.
+   * On insert, maps to average / soft-imposing / imposing size classes
+   * (see orificePlay.penisSizeBands). Tip play stays tip-scale for all.
    */
   penisSize?: number;
 }
 
+/** How readily an orifice accepts a given insertable band (background). */
+export type OrificeCapacityBand = 'petite' | 'average' | 'accommodating';
+
+export interface OrificeCapacity {
+  vaginal: OrificeCapacityBand;
+  anal: OrificeCapacityBand;
+}
+
 /**
- * Ideal body/hair values this character finds attractive (0–10).
+ * Ideal body/hair values toward one sex (0–10 unless noted).
  * Matched against a target's PhysicalAppearance — not global beauty rankings.
  */
-export interface AttractionPrefs {
+export interface GenderedBodyPrefs {
   preferredHairLength: number;
   preferredBreastSize: number;
   preferredHipWidth: number;
@@ -496,10 +521,24 @@ export interface AttractionPrefs {
   preferredShoulderChestWidth: number;
   preferredFitness: number;
   /**
+   * Absolute preferred target height (inches). When set, height matching uses
+   * this instead of the generic ±idealHeightDeltaIn band.
+   */
+  preferredHeightIn?: number;
+  /**
    * Preference curve sharpness (default ~2.2). Lower = broader taste;
    * higher = pickier about body match.
    */
   preferenceSharpness?: number;
+}
+
+/**
+ * Split F/M preference targets so a woman can want different things in women
+ * vs men (and vice versa). Male observers mainly use `towardFemale` (M→M gated).
+ */
+export interface AttractionPrefs {
+  towardFemale: GenderedBodyPrefs;
+  towardMale: GenderedBodyPrefs;
 }
 
 export interface LewdStatic {
@@ -514,19 +553,38 @@ export interface LewdStatic {
    */
   appearance: PhysicalAppearance;
   /**
-   * Preferred body/hair values when evaluating others sexually.
-   * F observers weight face+hair higher and body prefs lower than M observers.
+   * Preferred body/hair/height when evaluating others sexually, split by
+   * target sex (`towardFemale` / `towardMale`). F observers weight face+hair
+   * higher and body prefs lower than M observers.
    */
   attractionPrefs: AttractionPrefs;
+  /**
+   * Per-orifice capacity bands (petite / average / accommodating).
+   * Shifts how much dilation is needed for the same insertable — background,
+   * not a player-facing comparison stat.
+   */
+  orificeCapacity: OrificeCapacity;
   libido: number;
   charisma: number;
   experience: {
+    /** Receiver accommodation (orifice practice). */
     anal: LewdExperience;
     vaginal: LewdExperience;
     oralPitchMale: LewdExperience;
     oralPitchFemale: LewdExperience;
     oralReceiveMale: LewdExperience;
     oralReceiveFemale: LewdExperience;
+    /**
+     * Giver thrusting skill (orifice-agnostic) → pleasure mult.
+     * Separate from anal/vaginal receive accommodation.
+     */
+    penisPitch: LewdExperience;
+    /**
+     * Giver digital skill → pleasure mult.
+     * Includes penetrative fingering and external clit/labia/mons tease
+     * (no separate manualPitch — exclusive clit play still trains this ledger).
+     */
+    fingerPitch: LewdExperience;
   };
   submissive: boolean;
   /**
@@ -569,6 +627,18 @@ export interface LewdStatic {
   whitefeather: boolean;
   attractedToBoys: boolean;
   attractedToGirls: boolean;
+  /**
+   * How normal “sapphic on the side” feels (0–1), from knowing Whitewings /
+   * Whitefeathers / similar. For female feelers, softens exclusive-interest
+   * guilt when the intimate partner or the owed commitment is a woman.
+   */
+  sapphicSideNorm01: number;
+  /**
+   * Belief that only covenantal M↔F vaginal intercourse “counts” as prohibited
+   * sex (corrupt Elimine sect). For female feelers, softens guilt for other
+   * acts; vaginal-M refusal later.
+   */
+  elimiteSexDoctrine01: number;
   /** Cycle length in **days** (typically 24–32). */
   ovulationCycleLength: number;
   /**
@@ -613,6 +683,57 @@ export interface LewdStatic {
     /** Bias added to ambient wetness01 floor (ambient slick intensity). */
     ambientSlickBias?: number;
   };
+  /**
+   * Ideal-encounter sexual appetites by agency role (0–10, 5 = neutral).
+   * asDominant = I lead this participation; asSubmissive = they lead it.
+   * Combat-lewd aggressor/victim maps these at use time; omitted keys read as 5.
+   */
+  sexualAppetites?: SexualAppetites;
+}
+
+/** 0–10 desire; 5 = neutral. */
+export type SexualAppetiteScore = number;
+
+/**
+ * Act participation keys for sexual appetites.
+ * Give = I use my mouth/hands/etc.; Receive = partner’s mouth on me (oral/nipple).
+ * Agency (dominant vs submissive) is which map the score lives on — not a separate key.
+ */
+export type SexualAppetiteId =
+  | 'impact'
+  | 'strip'
+  | 'kiss'
+  | 'breastPlay'
+  | 'nippleOralGive'
+  | 'nippleOralReceive'
+  | 'buttockPlay'
+  | 'monsPlay'
+  | 'throatControl'
+  | 'prepLick'
+  | 'fellatioGive'
+  | 'cunnilingusGive'
+  | 'fellatioReceive'
+  | 'cunnilingusReceive'
+  | 'vaginal'
+  | 'anal'
+  | 'sheathe'
+  | 'digitalVaginal'
+  | 'digitalAnal'
+  | 'mammary'
+  | 'intercrural'
+  | 'manual'
+  | 'finishVaginal'
+  | 'finishAnal'
+  | 'finishOral'
+  | 'finishBreasts'
+  | 'finishFace'
+  | 'finishBody';
+
+export type SexualAppetiteRole = 'asDominant' | 'asSubmissive';
+
+export interface SexualAppetites {
+  asDominant: Partial<Record<SexualAppetiteId, SexualAppetiteScore>>;
+  asSubmissive: Partial<Record<SexualAppetiteId, SexualAppetiteScore>>;
 }
 
 /** Where a sperm cohort enters / where conception is attributed. */
@@ -678,6 +799,18 @@ export type RespiratoryIllnessStage =
   | 'lingering'
   | 'pneumonia';
 
+/** Learned coax trust for overcoming authored aversions (first slice: anal). */
+export type CoaxTrustDomain = 'anal';
+
+export interface CoaxTrustLedger {
+  /** 0–1 progress toward preferenceCoaxCap. */
+  trust01: number;
+  /** Successful positive coax episodes credited. */
+  goodEpisodes: number;
+  /** Skip this many further positive credits after a bad episode. */
+  freezeCreditsRemaining?: number;
+}
+
 export interface LewdDynamic {
   /**
    * Encounter meters (Arousal / Edge / Discomfort) are ephemeral lab/combat-sex
@@ -685,6 +818,11 @@ export interface LewdDynamic {
    */
   lust: number;
   timeSinceLast: Record<string, number>;
+  /**
+   * Long-term aversion coax (positive-episode ledger). Maps to effective
+   * preference for psych debt only; soft-capped per part preferenceCoaxCap.
+   */
+  coaxTrustByDomain?: Partial<Record<CoaxTrustDomain, CoaxTrustLedger>>;
   /**
    * Hours since menses / cycle start (0 … ovulationCycleLength*24).
    * Not a day index — see `utils/lewd/ovulationCycle.ts`.
@@ -855,6 +993,12 @@ export interface BodyPartLewd {
   sensitivity: number;
   prefIntensity?: number;
   maxIntensity: number;
+  /**
+   * Soft ceiling for coax-trust effective preference (aversion overcoming).
+   * Authored preference never grinds above this via positive episodes.
+   * Omit → domain default (anal ~5.5) or no coax track.
+   */
+  preferenceCoaxCap?: number;
 }
 
 export interface ItemizedLewd {
@@ -1028,6 +1172,8 @@ export function createDefaultBaseCombatStats(
     constitution: 7,
     intelligence: 7,
     wisdom: 7,
+    /** Neutral mid; createDetailedUnit raises females when unset. */
+    flexibility: 8,
     healthCurrent: overrides?.healthCurrent ?? health,
     staminaCurrent: overrides?.staminaCurrent ?? staminaCap,
     bloodLoss: 0,
@@ -1061,6 +1207,8 @@ export function createDefaultCombatStats(options?: {
   incapacitated?: boolean;
   dominantHand?: DominantHand;
   offhandTraining?: number;
+  fightingStyleId?: import('../data/combat/fightingStyles').FightingStyleId;
+  mounted?: boolean;
 }): CombatStats {
   const preferredCover = options?.preferredCover ?? DEFAULT_COVER_STANCE;
   const preferredStrike = options?.preferredStrike ?? DEFAULT_STRIKE_STANCE;
@@ -1086,14 +1234,16 @@ export function createDefaultCombatStats(options?: {
     organs: createDefaultVitalOrgans(options?.organs),
     incapacitated: options?.incapacitated ?? false,
     dominantHand: options?.dominantHand ?? 'right',
+    fightingStyleId: options?.fightingStyleId ?? 'undisciplined',
     offhandTraining: Math.max(
       0,
       Math.min(1, options?.offhandTraining ?? 0)
     ),
+    mounted: options?.mounted ?? false,
   };
 }
 
-function createDefaultLewdExperience(
+export function createDefaultLewdExperience(
   overrides?: Partial<LewdExperience>
 ): LewdExperience {
   return {
@@ -1161,9 +1311,9 @@ export function createDefaultPhysicalAppearance(
   };
 }
 
-export function createDefaultAttractionPrefs(
-  overrides?: Partial<AttractionPrefs>
-): AttractionPrefs {
+export function createDefaultGenderedBodyPrefs(
+  overrides?: Partial<GenderedBodyPrefs>
+): GenderedBodyPrefs {
   return {
     preferredHairLength: 5,
     preferredBreastSize: 5,
@@ -1176,8 +1326,60 @@ export function createDefaultAttractionPrefs(
   };
 }
 
+export function createDefaultAttractionPrefs(overrides?: {
+  towardFemale?: Partial<GenderedBodyPrefs>;
+  towardMale?: Partial<GenderedBodyPrefs>;
+}): AttractionPrefs {
+  return {
+    towardFemale: createDefaultGenderedBodyPrefs(overrides?.towardFemale),
+    towardMale: createDefaultGenderedBodyPrefs(overrides?.towardMale),
+  };
+}
+
+export function createDefaultOrificeCapacity(
+  overrides?: Partial<OrificeCapacity>
+): OrificeCapacity {
+  return {
+    vaginal: 'average',
+    anal: 'average',
+    ...overrides,
+  };
+}
+
+/** Authoring shape: nested appearance/prefs/experience may be partial. */
+export type LewdExperienceBlock = LewdStatic['experience'];
+export type LewdStaticAuthoring = Omit<
+  Partial<LewdStatic>,
+  'appearance' | 'attractionPrefs' | 'orificeCapacity' | 'experience'
+> & {
+  appearance?: Partial<PhysicalAppearance>;
+  attractionPrefs?: {
+    towardFemale?: Partial<GenderedBodyPrefs>;
+    towardMale?: Partial<GenderedBodyPrefs>;
+  };
+  orificeCapacity?: Partial<OrificeCapacity>;
+  experience?: Partial<{
+    [K in keyof LewdExperienceBlock]: Partial<LewdExperience>;
+  }>;
+};
+
+export function createDefaultLewdExperienceBlock(
+  overrides?: LewdStaticAuthoring['experience']
+): LewdExperienceBlock {
+  return {
+    anal: createDefaultLewdExperience(overrides?.anal),
+    vaginal: createDefaultLewdExperience(overrides?.vaginal),
+    oralPitchMale: createDefaultLewdExperience(overrides?.oralPitchMale),
+    oralPitchFemale: createDefaultLewdExperience(overrides?.oralPitchFemale),
+    oralReceiveMale: createDefaultLewdExperience(overrides?.oralReceiveMale),
+    oralReceiveFemale: createDefaultLewdExperience(overrides?.oralReceiveFemale),
+    penisPitch: createDefaultLewdExperience(overrides?.penisPitch),
+    fingerPitch: createDefaultLewdExperience(overrides?.fingerPitch),
+  };
+}
+
 export function createDefaultLewdStats(options?: {
-  static?: Partial<LewdStatic>;
+  static?: LewdStaticAuthoring;
   dynamic?: Partial<LewdDynamic>;
   itemizedLewd?: ItemizedLewd;
 }): LewdStats {
@@ -1185,6 +1387,8 @@ export function createDefaultLewdStats(options?: {
   const {
     appearance: appearanceOverride,
     attractionPrefs: prefsOverride,
+    orificeCapacity: capacityOverride,
+    experience: experienceOverride,
     ...staticRest
   } = s ?? {};
   return {
@@ -1192,14 +1396,6 @@ export function createDefaultLewdStats(options?: {
       allure: 5,
       libido: 5,
       charisma: 5,
-      experience: {
-        anal: createDefaultLewdExperience(),
-        vaginal: createDefaultLewdExperience(),
-        oralPitchMale: createDefaultLewdExperience(),
-        oralPitchFemale: createDefaultLewdExperience(),
-        oralReceiveMale: createDefaultLewdExperience(),
-        oralReceiveFemale: createDefaultLewdExperience(),
-      },
       submissive: false,
       painTolerance: 5,
       painAppetite: 3,
@@ -1210,11 +1406,15 @@ export function createDefaultLewdStats(options?: {
       whitefeather: false,
       attractedToBoys: true,
       attractedToGirls: true,
+      sapphicSideNorm01: 0,
+      elimiteSexDoctrine01: 0,
       ovulationCycleLength: 28,
       ...staticRest,
-      // Nested merges so Partial appearance/prefs do not wipe defaults.
+      // Nested merges so Partial appearance/prefs/capacity/experience do not wipe defaults.
       appearance: createDefaultPhysicalAppearance(appearanceOverride),
       attractionPrefs: createDefaultAttractionPrefs(prefsOverride),
+      orificeCapacity: createDefaultOrificeCapacity(capacityOverride),
+      experience: createDefaultLewdExperienceBlock(experienceOverride),
     },
     dynamic: {
       lust: 0,
@@ -1253,13 +1453,14 @@ export type CreateDetailedUnitInput = Omit<
     incapacitated?: boolean;
     dominantHand?: DominantHand;
     offhandTraining?: number;
+    fightingStyleId?: import('../data/combat/fightingStyles').FightingStyleId;
   };
   socialStats?: {
     static?: Partial<SocialStatic>;
     dynamic?: Partial<SocialDynamic>;
   };
   lewdStats?: {
-    static?: Partial<LewdStatic>;
+    static?: LewdStaticAuthoring;
     dynamic?: Partial<LewdDynamic>;
     itemizedLewd?: ItemizedLewd;
   };
@@ -1272,6 +1473,11 @@ export type CreateDetailedUnitInput = Omit<
 
 /** Build a full detailed unit without hand-writing every nested default. */
 export function createDetailedUnit(input: CreateDetailedUnitInput): Unit {
+  const base = { ...input.combatStats?.base };
+  if (base.flexibility == null) {
+    // Females generally more flexible; authored cast still overrides key units.
+    base.flexibility = input.sex === 'F' ? 12 : 8;
+  }
   return {
     id: input.id,
     name: input.name,
@@ -1284,7 +1490,10 @@ export function createDetailedUnit(input: CreateDetailedUnitInput): Unit {
     class: input.class,
     level: input.level,
     position: input.position,
-    combatStats: createDefaultCombatStats(input.combatStats),
+    combatStats: createDefaultCombatStats({
+      ...input.combatStats,
+      base,
+    }),
     socialStats: createDefaultSocialStats(input.socialStats),
     lewdStats: createDefaultLewdStats(input.lewdStats),
     tradeSkills: input.tradeSkills ?? {},

@@ -14,6 +14,8 @@ import {
   getUndershirtStyleCoverage,
 } from '../../data/combat/undergarmentCoverage';
 import { getMaterial, type MaterialStats } from '../../data/combat/materials';
+import { getShieldTypeInfo } from '../../data/combat/shieldTypes';
+import { getWeaponTypeInfo } from '../../data/combat/weaponTypes';
 import { getItemTemplate } from '../../data/catalog/itemTemplates';
 import type { BodyPartId } from '../../types/characters';
 import type {
@@ -75,15 +77,31 @@ export function getTemplateCoverage(template: ItemTemplate): CoverageMap {
   return DEFAULT_SLOT_COVERAGE[template.slot] ?? {};
 }
 
+/**
+ * Carried mass for stamina / burden / period helpers.
+ * Armor: (slotSize / 5) × material.weight.
+ * Weapons: weaponType.sizeFactor × material.weight.
+ * Shields: shieldType.sizeFactor × material.weight.
+ */
 export function calcItemWeight(template: ItemTemplate): number {
   if (template.flags?.unequipped) return 0;
   const material = getMaterial(template.material);
+  const matW = Math.max(0, material.weight);
   if (template.itemType === 'armor') {
     const size = getArmorSlotSize(template.slot);
-    return (size / 5) * material.weight;
+    return (size / 5) * matW;
   }
-  // Weapons / shields: simple material weight for now (type size factors later)
-  return material.weight;
+  if (template.itemType === 'weapon') {
+    const typeId = template.weaponType ?? 'unequipped';
+    const sizeFactor = getWeaponTypeInfo(typeId).sizeFactor;
+    return Math.max(0.1, sizeFactor) * Math.max(0.1, matW);
+  }
+  if (template.itemType === 'shield') {
+    const typeId = template.shieldType ?? 'heater';
+    const sizeFactor = getShieldTypeInfo(typeId).sizeFactor;
+    return Math.max(0.1, sizeFactor) * Math.max(0.1, matW);
+  }
+  return matW;
 }
 
 export function resolveItem(instance: Item): ResolvedItem | null {

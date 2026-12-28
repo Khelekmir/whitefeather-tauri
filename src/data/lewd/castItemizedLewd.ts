@@ -35,7 +35,32 @@ export const AMBERYL_ITEMIZED_LEWD: ItemizedLewd = applyPatches('F', {
   labiaMinora: { preference: 8, prefIntensity: 4, maxIntensity: 7 },
   vaginaShallow: { preference: 8, prefIntensity: 5, maxIntensity: 8 },
   vaginaDeep: { preference: 6, prefIntensity: 4, maxIntensity: 7, sensitivity: 0.95 },
-  anus: { preference: 3, prefIntensity: 2, maxIntensity: 4, sensitivity: 0.9 },
+  /**
+   * Anal coax challenge: exit (anus) is the real reservation; once inside,
+   * shallow/deep rectum are less “against” — still below vaginal liking.
+   * preferenceCoaxCap = soft ceiling for long-term coax trust (not grind-to-10).
+   */
+  anus: {
+    preference: 3,
+    prefIntensity: 2,
+    maxIntensity: 4,
+    sensitivity: 0.9,
+    preferenceCoaxCap: 5.5,
+  },
+  rectumShallow: {
+    preference: 5,
+    prefIntensity: 3,
+    maxIntensity: 6,
+    sensitivity: 0.95,
+    preferenceCoaxCap: 6.5,
+  },
+  rectumDeep: {
+    preference: 4,
+    prefIntensity: 3,
+    maxIntensity: 5,
+    sensitivity: 0.9,
+    preferenceCoaxCap: 6,
+  },
   buttockMain: { preference: 6, prefIntensity: 4, maxIntensity: 7 },
 });
 

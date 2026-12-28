@@ -16,6 +16,7 @@ import {
   roundToThousandths,
 } from './penalties';
 import { getBloodStatus, calcBloodCombatPenalties } from './bloodVolume';
+import { getCannotStandCombatMods } from './effectiveMovement';
 import { getWeaponStanceProfile } from '../../data/combat/stances';
 import { calcSensoryPerformance } from './sensoryPerformance';
 import {
@@ -80,6 +81,8 @@ export function bowReleaseRhythmWindow(input: {
   competence: RhythmCompetenceBreakdown;
   distanceBand: number;
   weaponSkill: number;
+  /** Draw-cycle / encounter attack period (seconds). */
+  attackPeriodSeconds?: number;
 }): { window: RhythmWindow; bandScale: number } {
   const base = scaleRhythmWindow({
     windowFactor: 1,
@@ -87,6 +90,7 @@ export function bowReleaseRhythmWindow(input: {
     rawCompetence: input.competence.rawCompetence,
     speedFactor: input.competence.speedFactor,
     luckFactor: input.competence.luckFactor,
+    attackPeriodSeconds: input.attackPeriodSeconds,
   });
   const bandScale = calcRangedQteBandScale({
     distanceBand: input.distanceBand,
@@ -307,6 +311,7 @@ export function calcRangedAttackValue(input: {
   const blood = getBloodStatus(input.unit);
   const bloodPen = calcBloodCombatPenalties(blood.remainingFraction);
   const trauma = calcTraumaPenalties(itemized, input.unit.combatStats.organs);
+  const cannotStand = getCannotStandCombatMods(input.unit);
 
   const mass = input.arrow.projectileMass ?? 1;
   const tip = input.arrow.tipFactor ?? 1;
@@ -360,7 +365,8 @@ export function calcRangedAttackValue(input: {
     bloodPen.attack *
     trauma.attackMult *
     trauma.globalCombatMult *
-    limbAttackMult;
+    limbAttackMult *
+    cannotStand.attackMult;
 
   if (input.critMultiplier != null && input.critMultiplier > 1) {
     attackValue *= input.critMultiplier;

@@ -25,7 +25,7 @@ export interface BleedSoilResult {
 /**
  * While parts are actively bleeding, soak covering armor/clothing with blood.
  *
- * - Runs on Pass Time (`tickBleed`), not on the striking hit.
+ * - Runs on Pass Time (`tickBleed`) and the short post-hit acute bleed tick.
  * - Per bleeding part: flow starts at rate × minutes × scale.
  * - Layers are visited **innermost first** (wound → skin → cloth → outer).
  * - Each layer sticks `flow × coverage × absorb`; remainder × bleedThrough continues out.

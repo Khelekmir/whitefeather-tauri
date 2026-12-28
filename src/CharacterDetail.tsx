@@ -20,6 +20,7 @@ import {
   getDetailedCharacter,
   listDetailedCharacters,
 } from './data/detailedPlaceholderCharacters';
+import { formatFightingStyleLabel } from './data/combat/fightingStyles';
 import { getCombatCastInventory } from './data/starters/combatCastInventory';
 import type { Item, ItemSlot } from './types/items';
 import {
@@ -48,14 +49,15 @@ import {
   type TraumaLevel,
 } from './utils/combat/traumaFlags';
 import { syncConcussionFlag } from './utils/combat/sensoryPerformance';
-import {
-  calcBloodCombatPenalties,
-  getBloodStatus,
-} from './utils/combat/bloodVolume';
+import { getBloodStatus } from './utils/combat/bloodVolume';
 import {
   deriveHealthFromItemized,
   summarizeBleed,
 } from './utils/combat/deriveHealthPool';
+import {
+  formatIncapacitationCause,
+  syncCombatIncapacitation,
+} from './utils/combat/syncCombatIncapacitation';
 
 /* ── shared visual tokens ───────────────────────────────────────── */
 
@@ -1034,6 +1036,11 @@ function StanceSkillTable({ unit }: { unit: DetailedUnit }) {
         {currentStance.cover !== preferredCover || currentStance.strike !== preferredStrike
           ? ` · live ${formatStanceLabel(currentStance.cover)} / ${formatStanceLabel(currentStance.strike)}`
           : ''}
+        <br />
+        Fighting style:{' '}
+        <strong>
+          {formatFightingStyleLabel(unit.combatStats.fightingStyleId)}
+        </strong>
       </p>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
         <tbody>{trained.map(renderRow)}</tbody>
@@ -1262,11 +1269,18 @@ function CharacterDetail() {
     s.bleed = Math.max(s.bleed, Math.min(1, chip * 0.85));
     s.internalBleed = Math.max(s.internalBleed, Math.min(1, chip * 0.15));
     const concussed = syncConcussionFlag(nextUnit.combatStats.itemizedHealth);
+    const sync = syncCombatIncapacitation(nextUnit);
     setUnit(nextUnit);
+    const incapNote =
+      sync.becameIncapacitated && sync.cause
+        ? ` · INCAPACITATED (${formatIncapacitationCause(sync.cause)})`
+        : sync.recovered
+          ? ' · recovered from incapacitation'
+          : '';
     setGearNote(
-      `Lab injure ${formatBodyPartLabel(part)} → health ${(s.health * 100).toFixed(0)}% · bleed ${(s.bleed * 100).toFixed(0)}% / i-bleed ${(s.internalBleed * 100).toFixed(0)}%${
+      `Lab injure ${formatBodyPartLabel(part)} → health ${(s.health * 100).toFixed(0)}% · bleed ${(s.bleed * 100).toFixed(0)}% / i-bleed ${(s.internalBleed * 100).toFixed(0)}% · wound HP ${sync.healthCurrent.toFixed(1)}/${sync.healthCap}${
         part === 'head' && concussed ? ' · CONCUSSED' : ''
-      }.`
+      }${incapNote}.`
     );
   };
 
@@ -1322,12 +1336,10 @@ function CharacterDetail() {
 
   const { base } = unit.combatStats;
   const blood = getBloodStatus(unit);
-  const bloodPen = calcBloodCombatPenalties(blood.remainingFraction);
   const derived = deriveHealthFromItemized(
     unit.combatStats.itemizedHealth,
     base.health,
-    base.bloodLoss,
-    bloodPen.vitality
+    base.bloodLoss
   );
   const hpCurrent = derived.healthCurrent;
   const staminaCurrent = base.staminaCurrent ?? base.staminaCap;

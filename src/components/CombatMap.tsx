@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { listDetailedCharacters } from '../data/detailedPlaceholderCharacters';
 import type { Sex, Unit as DetailedUnit } from '../types/characters';
+import { getEffectiveMovement } from '../utils/combat/effectiveMovement';
 
 const MAP_SIZE = 10;
 const UNIT_DRAG_TYPE = 'application/x-whitefeather-unit';
@@ -135,7 +136,7 @@ export function CombatMap() {
     return reachableTiles({
       x: origin.x,
       y: origin.y,
-      movement: unit.combatStats.base.movement,
+      movement: getEffectiveMovement(unit),
       blocked,
     });
   }, [byId, placements, selectedId]);

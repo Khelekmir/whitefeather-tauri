@@ -33,8 +33,11 @@ export const ST_TO_PRESSURE_ON_CRYSTALLIZE: Record<
     stress: 0.12,
     agency: -0.06,
   },
+  /** Stronger personal climate hit when guilt weather fades. */
   guilt: {
-    shame: 0.12,
+    shame: 0.2,
+    stress: 0.1,
+    belonging: -0.06,
   },
   gratitude: {
     belonging: 0.1,
