@@ -29,6 +29,18 @@ export interface ForcedPostureIntentInfo {
   blurb: string;
   /** Cloth / scene posture written into Lewd Lab. */
   encounterPosture: EncounterPosture;
+  /**
+   * Symmetric aggressor pose label for Stage cards / catalogs.
+   * Independent of pinSupine `aggressorMount` (mounted vs laying-on-top).
+   */
+  aggressorLabel: string;
+  /** Short aggressor-side blurb. */
+  aggressorBlurb: string;
+  /**
+   * When true, Stage may append mount style (mounted / laying on top).
+   * Only pin-supine uses aggressorMount today.
+   */
+  aggressorMountRelevant: boolean;
 }
 
 export const FORCED_POSTURE_INTENTS: readonly ForcedPostureIntentInfo[] = [
@@ -37,42 +49,64 @@ export const FORCED_POSTURE_INTENTS: readonly ForcedPostureIntentInfo[] = [
     label: 'Standing pin (face-to-face)',
     blurb: 'Pin against wall/tree, face-to-face.',
     encounterPosture: 'standing',
+    aggressorLabel: 'Standing, pinning face-to-face',
+    aggressorBlurb: 'Upright, holding the victim front-on against a surface.',
+    aggressorMountRelevant: false,
   },
   {
     id: 'standingPinRear',
     label: 'Standing pin (from behind)',
     blurb: 'Pin upright from behind against a surface.',
     encounterPosture: 'standing',
+    aggressorLabel: 'Standing, pinning from behind',
+    aggressorBlurb: 'Upright behind the victim, pinning them to a surface.',
+    aggressorMountRelevant: false,
   },
   {
     id: 'kneelingOral',
     label: 'Force to knees',
     blurb: 'Force victim onto their knees (oral-directed; more leverage to resist).',
     encounterPosture: 'kneeling',
+    aggressorLabel: 'Standing over (receiving oral)',
+    aggressorBlurb: 'Upright before a kneeling victim, oral-directed.',
+    aggressorMountRelevant: false,
   },
   {
     id: 'seatedOral',
     label: 'Force seated (oral)',
     blurb: 'Force victim seated for fellatio — less leverage to resist than knees.',
     encounterPosture: 'seated',
+    aggressorLabel: 'Standing before seated (receiving oral)',
+    aggressorBlurb: 'Upright before a seated victim, oral-directed.',
+    aggressorMountRelevant: false,
   },
   {
     id: 'handsKneesRear',
     label: 'Hands & knees',
     blurb: 'Force hands-and-knees, facing away.',
     encounterPosture: 'handsKnees',
+    aggressorLabel: 'Kneeling behind (rear)',
+    aggressorBlurb: 'Kneeling or crouched behind a hands-and-knees victim.',
+    aggressorMountRelevant: false,
   },
   {
     id: 'pinSupine',
     label: 'Pin face-up',
     blurb: 'Pin victim on their back beneath the aggressor.',
     encounterPosture: 'lying',
+    aggressorLabel: 'Pinning face-up (on top)',
+    aggressorBlurb:
+      'Over a supine victim — laying on top or mounted/straddling (see mount style).',
+    aggressorMountRelevant: true,
   },
   {
     id: 'pinProne',
     label: 'Pin face-down',
     blurb: 'Pin victim face-down beneath the aggressor.',
     encounterPosture: 'lying',
+    aggressorLabel: 'Pinning face-down (on top)',
+    aggressorBlurb: 'Laying over a prone victim, pinning them down.',
+    aggressorMountRelevant: false,
   },
 ] as const;
 
@@ -90,6 +124,20 @@ export function forcedIntentToEncounterPosture(
   intent: ForcedPostureIntent
 ): EncounterPosture {
   return BY_ID[intent].encounterPosture;
+}
+
+/** Stage / catalog aggressor pose line for the current forced intent. */
+export function aggressorPostureLabel(
+  intent: ForcedPostureIntent,
+  aggressorMount?: 'mounted' | 'laying'
+): string {
+  const info = BY_ID[intent];
+  if (!info.aggressorMountRelevant || !aggressorMount) {
+    return info.aggressorLabel;
+  }
+  const mountBit =
+    aggressorMount === 'mounted' ? 'mounted / straddling' : 'laying on top';
+  return `${info.aggressorLabel} · ${mountBit}`;
 }
 
 /** Victim Influence options — steer away from the worst outcome. */

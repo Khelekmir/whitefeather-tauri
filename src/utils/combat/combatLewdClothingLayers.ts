@@ -27,6 +27,10 @@ import {
 } from './combatLewdGarmentCoverage';
 import { COMBAT_TUNING } from './combatTuning';
 import type { FighterState } from './resolveBasicAttack';
+import {
+  legsClampedForStrip,
+  type CombatLewdBodyPresentation,
+} from './combatLewdBodyPresentation';
 
 const CLEAR = 0.55;
 
@@ -219,6 +223,11 @@ export function stripExtentAlreadyApplied(
   return false;
 }
 
+export interface ListAllowedStripExtentsOpts {
+  /** When thighs are clamped, full strip of leg/underwear is omitted. */
+  bodyPresentation?: CombatLewdBodyPresentation | null;
+}
+
 /**
  * Extents offered for a garment after outer-layer gates.
  * Skips extents already applied (no re-hike of a raised hem).
@@ -227,11 +236,18 @@ export function stripExtentAlreadyApplied(
 export function listAllowedStripExtents(
   victim: FighterState,
   item: Item,
-  slot: ItemSlot
+  slot: ItemSlot,
+  opts?: ListAllowedStripExtentsOpts
 ): StripExtent[] {
-  const base = listStripExtentsForItem(item, slot).filter(
+  let base = listStripExtentsForItem(item, slot).filter(
     (ex) => !stripExtentAlreadyApplied(item, ex)
   );
+  if (
+    (slot === 'leg' || slot === 'underwear') &&
+    legsClampedForStrip(opts?.bodyPresentation) 
+  ) {
+    base = base.filter((ex) => ex !== 'full');
+  }
   const maxRank = maxAllowedUnderExtentRank(victim, slot, item);
   if (maxRank == null) return base;
   return base.filter((ex) => stripExtentRank(ex) <= maxRank);
@@ -240,13 +256,14 @@ export function listAllowedStripExtents(
 export function preferredAllowedStripExtent(
   victim: FighterState,
   item: Item,
-  slot: ItemSlot
+  slot: ItemSlot,
+  opts?: ListAllowedStripExtentsOpts
 ): StripExtent | null {
-  const opts = listAllowedStripExtents(victim, item, slot);
+  const optsList = listAllowedStripExtents(victim, item, slot, opts);
   for (const e of ['aside', 'pullDown', 'hikeUp', 'full'] as const) {
-    if (opts.includes(e)) return e;
+    if (optsList.includes(e)) return e;
   }
-  return opts[0] ?? null;
+  return optsList[0] ?? null;
 }
 
 export interface ConcurrentStripLayer {
@@ -266,7 +283,8 @@ export function concurrentUnderLayerForOuterMotion(
   victim: FighterState,
   outerSlot: ItemSlot,
   outerItem: Item,
-  outerExtent: StripExtent
+  outerExtent: StripExtent,
+  opts?: ListAllowedStripExtentsOpts
 ): ConcurrentStripLayer | null {
   let underSlot: ItemSlot | null =
     outerSlot === 'shirt'
@@ -286,11 +304,17 @@ export function concurrentUnderLayerForOuterMotion(
   if (!under || !underSlot) return null;
 
   const outerRank = stripExtentRank(outerExtent);
-  const styleBase = listStripExtentsForItem(under, underSlot).filter(
+  let styleBase = listStripExtentsForItem(under, underSlot).filter(
     (ex) =>
       stripExtentRank(ex) <= outerRank &&
       !stripExtentAlreadyApplied(under, ex)
   );
+  if (
+    underSlot === 'underwear' &&
+    legsClampedForStrip(opts?.bodyPresentation)
+  ) {
+    styleBase = styleBase.filter((ex) => ex !== 'full');
+  }
   if (styleBase.length === 0) return null;
 
   let extent: StripExtent | null = styleBase.includes(outerExtent)

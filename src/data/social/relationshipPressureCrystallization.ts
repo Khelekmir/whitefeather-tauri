@@ -54,4 +54,8 @@ export const ST_TO_PRESSURE_ON_CRYSTALLIZE: Record<
   desireHeat: {
     lust: 0.14,
   },
+  threat: {
+    stress: 0.16,
+    agency: -0.08,
+  },
 };

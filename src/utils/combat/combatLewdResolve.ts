@@ -22,7 +22,7 @@ import {
   penetrateNeedsAggressorPenis,
   isAggressorPenisFreed,
 } from './combatLewdClothingLayers';
-import { applyCombatLewdPrep } from './combatLewdLube';
+import { applyCombatLewdPrep, isOrificeLubeReady } from './combatLewdLube';
 import { resolveCombatLewdBringOver } from './combatLewdBringOver';
 import { resolveCombatLewdFinish } from './combatLewdFinish';
 import { resolveCombatLewdSelfFinish } from './combatLewdSelfFinish';
@@ -31,15 +31,47 @@ import {
   resolveLewdUnarmedStrike,
   unarmedKindForLewdHit,
 } from './combatLewdStrike';
-import { nudgeEmotionsBiased, readEmotion } from '../social/emotionState';
+import { applyFearIncontinence } from '../lewd/bodyWaterEvents';
+import { nudgeLewdEmotions } from '../lewd/dispositionLewd';
+import { readEmotion } from '../social/emotionState';
 import type { BondSnapshot } from '../lewd/intimacyBond';
+import {
+  defaultAggressorStance,
+  legacyMountFromStance,
+  stanceLocksHkChestDownOpen,
+  type AggressorRelativeStanceId,
+} from '../../data/combat/combatLewdAggressorStances';
 import {
   hitKindInfo,
   presentationFacingForIntent,
   type CombatLewdPendingIntent,
   type StripExtent,
 } from '../../data/combat/combatLewdActions';
+import {
+  approachIntentAsBeatIntent,
+  combatApproachStyle,
+  expandCombatApproachStyle,
+} from '../../data/combat/combatLewdApproaches';
+import { synthesizeCombatApproachVictimOverlay } from './combatLewdApproachOverlay';
+import { applyPartneredFrictionSpend } from '../lewd/frictionSlickSpend';
 import { forcedIntentToEncounterPosture } from './forcePosture';
+import {
+  advanceBackArch,
+  advanceHipRaise,
+  advanceThighOpen,
+  coax01FromSessionContext,
+  clampHkPresentationClosed,
+  createDefaultBodyPresentation,
+  cunniThighsUnlocked,
+  hkDeepPenetrateUnlocked,
+  hkRearIcUnlocked,
+  hkVulvaOralUnlocked,
+  legsClampedForStrip,
+  missionaryThighsUnlocked,
+  proneVulvaOralUnlocked,
+  rearIcHipUnlocked,
+} from './combatLewdBodyPresentation';
+import { readVictimFear } from './combatLewdWill';
 
 export interface ResolveCombatLewdIntentResult {
   session: CombatLewdSession;
@@ -72,6 +104,274 @@ function chargeSeconds(
   };
 }
 
+/** How hard this act hauls / invites hip raise (0–1). */
+function actHaul01ForIntent(
+  intent: CombatLewdPendingIntent | null | undefined
+): number {
+  if (!intent) return 0;
+  switch (intent.family) {
+    case 'prep':
+      return 0.8;
+    case 'approach': {
+      const style = combatApproachStyle(intent.styleId);
+      if (!style) return 0.35;
+      if (
+        style.primaryFamily === 'oralGive' ||
+        style.primaryFamily === 'prep' ||
+        style.primaryFamily === 'sixtyNine'
+      ) {
+        return 0.9;
+      }
+      if (style.tags.includes('rearOnly')) return 0.55;
+      return 0.35;
+    }
+    case 'touch':
+      return 0.4;
+    case 'penetrate':
+      return 0.18;
+    default:
+      return 0;
+  }
+}
+
+/** Live pinProne hipRaise after prep / touch / penetrate / approach beats. */
+function applyLiveHipRaiseWriter(input: {
+  session: CombatLewdSession;
+  intent: CombatLewdPendingIntent;
+  seconds: number;
+  trusted: boolean;
+  bond?: BondSnapshot;
+  victimUnit: DetailedUnit;
+  log: string[];
+}): CombatLewdSession {
+  if (input.session.intent !== 'pinProne') return input.session;
+  if (
+    input.intent.family !== 'touch' &&
+    input.intent.family !== 'penetrate' &&
+    input.intent.family !== 'approach' &&
+    input.intent.family !== 'prep'
+  ) {
+    return input.session;
+  }
+  const beforeUnlocked = proneVulvaOralUnlocked(
+    input.session.bodyPresentation
+  );
+  const beforeRearIc = rearIcHipUnlocked(input.session.bodyPresentation);
+  const advanced = advanceHipRaise({
+    intent: input.session.intent,
+    presentation:
+      input.session.bodyPresentation ?? createDefaultBodyPresentation(),
+    victimArousal01: input.session.victimArousal.arousal,
+    willToResist01: input.session.willToResist,
+    fear01: readVictimFear(input.victimUnit) / 100,
+    coax01: coax01FromSessionContext({
+      trustedAccommodate: input.trusted,
+      willToResist01: input.session.willToResist,
+      bond: input.bond,
+    }),
+    actHaul01: actHaul01ForIntent(input.intent),
+    seconds: input.seconds,
+  });
+  if (Math.abs(advanced.delta) < 1e-6 && !advanced.note) {
+    return input.session;
+  }
+  if (advanced.note) input.log.push(`[hips] ${advanced.note}`);
+  if (advanced.crossedRearIcGate && !beforeRearIc) {
+    input.log.push('[hips] Rear intercrural unlocked (hips angled).');
+  }
+  if (advanced.crossedVulvaOralGate && !beforeUnlocked) {
+    input.log.push(
+      '[hips] Vulva oral styles unlocked for proneKneelRearOral.'
+    );
+  }
+  return {
+    ...input.session,
+    bodyPresentation: advanced.presentation,
+  };
+}
+
+/** Live pinSupine thighOpen — fear OR worn will, plus arousal/coax/haul. */
+function applyLiveThighOpenWriter(input: {
+  session: CombatLewdSession;
+  intent: CombatLewdPendingIntent;
+  seconds: number;
+  trusted: boolean;
+  bond?: BondSnapshot;
+  victimUnit: DetailedUnit;
+  log: string[];
+}): CombatLewdSession {
+  if (input.session.intent !== 'pinSupine') return input.session;
+  if (
+    input.intent.family !== 'touch' &&
+    input.intent.family !== 'penetrate' &&
+    input.intent.family !== 'approach' &&
+    input.intent.family !== 'prep'
+  ) {
+    return input.session;
+  }
+  const beforeMiss = missionaryThighsUnlocked(input.session.bodyPresentation);
+  const beforeCunni = cunniThighsUnlocked(input.session.bodyPresentation);
+  const advanced = advanceThighOpen({
+    intent: input.session.intent,
+    presentation:
+      input.session.bodyPresentation ?? createDefaultBodyPresentation(),
+    victimArousal01: input.session.victimArousal.arousal,
+    willToResist01: input.session.willToResist,
+    fear01: readVictimFear(input.victimUnit) / 100,
+    coax01: coax01FromSessionContext({
+      trustedAccommodate: input.trusted,
+      willToResist01: input.session.willToResist,
+      bond: input.bond,
+    }),
+    actHaul01: actHaul01ForIntent(input.intent),
+    seconds: input.seconds,
+  });
+  if (Math.abs(advanced.delta) < 1e-6 && !advanced.note) {
+    return input.session;
+  }
+  if (advanced.note) input.log.push(`[thighs] ${advanced.note}`);
+  if (advanced.crossedCunniGate && !beforeCunni) {
+    input.log.push('[thighs] Cunni styles unlocked (thighs parted).');
+  }
+  if (advanced.crossedMissionaryGate && !beforeMiss) {
+    input.log.push(
+      '[thighs] Missionary penetrate styles unlocked (thighs open).'
+    );
+  }
+  return {
+    ...input.session,
+    bodyPresentation: advanced.presentation,
+  };
+}
+
+/** Live handsKneesRear backArch — hollow → chest-down open (couples thighs). */
+function applyLiveBackArchWriter(input: {
+  session: CombatLewdSession;
+  intent: CombatLewdPendingIntent;
+  seconds: number;
+  trusted: boolean;
+  bond?: BondSnapshot;
+  victimUnit: DetailedUnit;
+  log: string[];
+}): CombatLewdSession {
+  if (input.session.intent !== 'handsKneesRear') return input.session;
+  if (
+    input.intent.family !== 'touch' &&
+    input.intent.family !== 'penetrate' &&
+    input.intent.family !== 'approach' &&
+    input.intent.family !== 'prep'
+  ) {
+    return input.session;
+  }
+  const beforeVulva = hkVulvaOralUnlocked(input.session.bodyPresentation);
+  const beforeIc = hkRearIcUnlocked(input.session.bodyPresentation);
+  const beforeDeep = hkDeepPenetrateUnlocked(input.session.bodyPresentation);
+  const lockChestDownOpen = stanceLocksHkChestDownOpen(
+    input.session.aggressorStance
+  );
+  const advanced = advanceBackArch({
+    intent: input.session.intent,
+    presentation:
+      input.session.bodyPresentation ?? createDefaultBodyPresentation(),
+    victimArousal01: input.session.victimArousal.arousal,
+    willToResist01: input.session.willToResist,
+    fear01: readVictimFear(input.victimUnit) / 100,
+    coax01: coax01FromSessionContext({
+      trustedAccommodate: input.trusted,
+      willToResist01: input.session.willToResist,
+      bond: input.bond,
+    }),
+    actHaul01: actHaul01ForIntent(input.intent),
+    seconds: input.seconds,
+    lockChestDownOpen,
+  });
+  if (Math.abs(advanced.delta) < 1e-6 && !advanced.note) {
+    return input.session;
+  }
+  if (advanced.note) input.log.push(`[arch] ${advanced.note}`);
+  if (lockChestDownOpen && advanced.note?.includes('face-mount')) {
+    input.log.push(
+      '[arch] Semirecumbent force-oral keeps head raised — open locked.'
+    );
+  }
+  if (beforeIc && advanced.crossedOutOfIcBand) {
+    input.log.push(
+      '[arch] HK intercrural locked (chest lowering / legs parting).'
+    );
+  }
+  if (advanced.crossedDeepPenetrateGate && !beforeDeep) {
+    input.log.push(
+      '[arch] HK deep penetrate styles unlocked (chest down / open).'
+    );
+  }
+  if (advanced.crossedVulvaOralGate && !beforeVulva) {
+    input.log.push(
+      '[arch] HK vulva-from-behind styles unlocked (chest down / open).'
+    );
+  }
+  return {
+    ...input.session,
+    bodyPresentation: advanced.presentation,
+  };
+}
+
+/** Soft sexual families that haul presentation writers. */
+function applyLiveBodyPresentationWriters(input: {
+  session: CombatLewdSession;
+  intent: CombatLewdPendingIntent;
+  seconds: number;
+  trusted: boolean;
+  bond?: BondSnapshot;
+  victimUnit: DetailedUnit;
+  log: string[];
+}): CombatLewdSession {
+  let session = applyLiveHipRaiseWriter(input);
+  session = applyLiveThighOpenWriter({ ...input, session });
+  session = applyLiveBackArchWriter({ ...input, session });
+  return session;
+}
+
+/**
+ * When thighs are clamped, full strip of pants/panties is refused — downgrade
+ * to pullDown when that extent exists on the intent family path.
+ */
+function clampStripExtentIfLegsShut(
+  session: CombatLewdSession,
+  intent: Extract<CombatLewdPendingIntent, { family: 'strip' }>,
+  log: string[]
+): Extract<CombatLewdPendingIntent, { family: 'strip' }> {
+  if (!legsClampedForStrip(session.bodyPresentation)) return intent;
+  const lower =
+    intent.slot === 'leg' || intent.slot === 'underwear';  const alsoLower =
+    intent.also &&
+    (intent.also.slot === 'leg' || intent.also.slot === 'underwear');
+  if (!lower && !alsoLower) return intent;
+
+  let next = intent;
+  if (lower && intent.extent === 'full') {
+    log.push(
+      '[thighs] Legs clamped — cannot strip pants/panties fully; pushing down instead.'
+    );
+    next = {
+      ...next,
+      extent: 'pullDown',
+      extentLabel: 'Pull down',
+      label: next.label.replace(/Strip /i, 'Pull down '),
+    };
+  }
+  if (alsoLower && intent.also && intent.also.extent === 'full') {
+    next = {
+      ...next,
+      also: {
+        ...intent.also,
+        extent: 'pullDown',
+        extentLabel: 'Pull down',
+      },
+    };
+  }
+  return next;
+}
+
 export interface CombatLewdHitMitigation {
   /** Multiply fear deposited by the hit (brace / successful shield). */
   fearMult?: number;
@@ -93,7 +393,7 @@ function applyAggressorAngerRelief(
   if (!(delta < 0)) return aggressor;
   const before = readEmotion(aggressor.unit, 'anger');
   if (before <= 0.5) return aggressor;
-  const unit = nudgeEmotionsBiased(
+  const unit = nudgeLewdEmotions(
     structuredClone(aggressor.unit) as DetailedUnit,
     { anger: delta }
   ).unit;
@@ -202,11 +502,52 @@ function applyHitToVictim(
 
   const fearAmt = kind.fearNudge * fearMult * braceFear + extraFear;
   if (fearAmt > 0) {
-    const fear = nudgeEmotionsBiased(unit, { fear: fearAmt });
+    const fear = nudgeLewdEmotions(unit, { fear: fearAmt }, {
+      fearSource: nextAggressor.unit,
+    });
     unit = fear.unit;
+    const held = applyFearIncontinence(unit);
+    unit = held.unit;
+    if (held.note) log.push(held.note);
+    const applied = fear.scaled.fear ?? fearAmt;
     log.push(
-      `${unit.name} fear spikes (+${fearAmt.toFixed(0)}) from the blow.`
+      `${unit.name} fear spikes (+${applied.toFixed(0)}) from the blow.`
     );
+  }
+
+  // Thin additive weather: shock on hard blows / open-hand fright; triumph on aggressor.
+  const shockAmt = fearPrimary
+    ? COMBAT_TUNING.combatLewd.hitWeather?.shockOnFearHit ?? 8
+    : damagePercent >= 0.08
+      ? COMBAT_TUNING.combatLewd.hitWeather?.shockOnWound ?? 12
+      : damagePercent > 0
+        ? COMBAT_TUNING.combatLewd.hitWeather?.shockOnWoundLight ?? 5
+        : 0;
+  if (shockAmt > 0) {
+    const shocked = nudgeLewdEmotions(unit, { shock: shockAmt }, {
+      fearSource: nextAggressor.unit,
+    });
+    unit = shocked.unit;
+    const appliedShock = shocked.scaled.shock ?? shockAmt;
+    log.push(
+      `${unit.name} shock +${appliedShock.toFixed(0)} from the blow.`
+    );
+  }
+  const triumphAmt =
+    COMBAT_TUNING.combatLewd.hitWeather?.triumphOnLand ?? 7;
+  if (triumphAmt > 0) {
+    const beforeT = readEmotion(nextAggressor.unit, 'triumph');
+    const triumphed = nudgeLewdEmotions(
+      structuredClone(nextAggressor.unit) as DetailedUnit,
+      { triumph: triumphAmt }
+    ).unit;
+    const afterT = readEmotion(triumphed, 'triumph');
+    nextAggressor = { ...nextAggressor, unit: triumphed };
+    if (Math.abs(afterT - beforeT) >= 0.05) {
+      log.push(
+        `${nextAggressor.unit.name} triumph ${beforeT.toFixed(0)}→${afterT.toFixed(0)}.`
+      );
+    }
   }
 
   const va = { ...session.victimArousal };
@@ -471,6 +812,10 @@ export function resolveCombatLewdAccommodate(input: {
   bond?: BondSnapshot;
   /** Brace / look-back flinch modifiers for a landing hit. */
   hitMitigation?: CombatLewdHitMitigation;
+  /** Raises ♂ dry-friction tolerate chance. */
+  aggressorBerserk?: boolean;
+  /** 0–1 cruelDry from act profile (Lab / NPC). */
+  cruelDry?: number;
   rng?: () => number;
 }): ResolveCombatLewdIntentResult {
   const session0 = input.session;
@@ -495,15 +840,19 @@ export function resolveCombatLewdAccommodate(input: {
     intent.family === 'strip' ? Math.max(1, session0.stripTimeMult || 1) : 1;
 
   const splitAt = session0.retelegraphAtSeconds;
-  const willSplitLongAct =
-    (intent.family === 'touch' || intent.family === 'penetrate') &&
+  const isDurationAct =
+    intent.family === 'touch' ||
+    intent.family === 'penetrate' ||
+    intent.family === 'approach';
+  let willSplitLongAct =
+    isDurationAct &&
     splitAt != null &&
     splitAt > 0.05 &&
     intent.durationSeconds > splitAt + 0.05;
 
   const cost = willSplitLongAct
     ? splitAt!
-    : intent.family === 'touch' || intent.family === 'penetrate'
+    : isDurationAct
       ? intent.durationSeconds
       : intent.costSeconds * stripMult;
   const charged = chargeSeconds(input.remainingSeconds, cost);
@@ -550,7 +899,8 @@ export function resolveCombatLewdAccommodate(input: {
       'vented on the blow'
     );
   } else if (intent.family === 'strip') {
-    const strip = applyStrip(victim, intent);
+    const stripIntent = clampStripExtentIfLegsShut(session, intent, log);
+    const strip = applyStrip(victim, stripIntent);
     victim = strip.victim;
     extraProse = strip.extraProse;
     if (stripMult > 1) {
@@ -564,12 +914,29 @@ export function resolveCombatLewdAccommodate(input: {
     aggressor = prep.aggressor;
     extraProse = prep.extraProse;
     log.push(...prep.log);
+    const preferOrifice = session.aggressorPrefersLubricateOrifice;
+    if (
+      preferOrifice &&
+      isOrificeLubeReady(victim.unit, preferOrifice)
+    ) {
+      session = { ...session, aggressorPrefersLubricateOrifice: null };
+      log.push(`[lube] ${preferOrifice} ready — dry-friction prep flag cleared`);
+    }
     aggressor = applyAggressorAngerRelief(
       aggressor,
       COMBAT_TUNING.combatLewd.aggressorAngerWaneOnSexualAct,
       log,
       'waned in the act'
     );
+    session = applyLiveBodyPresentationWriters({
+      session,
+      intent,
+      seconds: charged.secondsCharged,
+      trusted,
+      bond: input.bond,
+      victimUnit: victim.unit,
+      log,
+    });
   } else if (intent.family === 'finish') {
     const finish = resolveCombatLewdFinish({
       site: intent.site,
@@ -677,17 +1044,35 @@ export function resolveCombatLewdAccommodate(input: {
         ? `${session.aggressorName} is already free.`
         : `${session.aggressorName} finds nothing left covering his crotch.`;
     log.push(...freed.log);
-  } else if (intent.family === 'touch' || intent.family === 'penetrate') {
+  } else if (
+    intent.family === 'touch' ||
+    intent.family === 'penetrate' ||
+    intent.family === 'approach'
+  ) {
     const original =
       session.actOriginalDurationSeconds ?? intent.durationSeconds;
     const segment = charged.secondsCharged;
+    const beatIntent =
+      intent.family === 'approach'
+        ? approachIntentAsBeatIntent(intent)
+        : intent;
+    const approachExpand =
+      intent.family === 'approach'
+        ? expandCombatApproachStyle({
+            styleId: intent.styleId,
+            intensity: intent.intensity,
+          })
+        : null;
+    if (approachExpand) {
+      log.push(`[approach] ${approachExpand.note}`);
+    }
     const victimClothBlocked =
-      intent.family === 'penetrate' &&
-      !canCommitPenetrateMode(victim, intent.mode);
+      beatIntent.family === 'penetrate' &&
+      !canCommitPenetrateMode(victim, beatIntent.mode);
     const penisBlocked =
-      intent.family === 'penetrate' &&
+      beatIntent.family === 'penetrate' &&
       aggressor.unit.sex === 'M' &&
-      penetrateNeedsAggressorPenis(intent.mode) &&
+      penetrateNeedsAggressorPenis(beatIntent.mode) &&
       !isAggressorPenisFreed(aggressor, session.aggressorGenitalExposed);
     const clothBlocked = victimClothBlocked || penisBlocked;
     if (clothBlocked) {
@@ -700,8 +1085,11 @@ export function resolveCombatLewdAccommodate(input: {
         ? 'He still needs to free himself before he can enter.'
         : 'Cloth still bars the way; the act does not reach bare skin.';
     } else {
+      const undId = victim.unit.equipment?.underwear;
+      const victimUnderwearItem =
+        undId && victim.itemsById[undId] ? victim.itemsById[undId]! : null;
       const beat = applyCombatLewdEncounterBeat({
-        intent,
+        intent: beatIntent,
         segmentSeconds: segment,
         victimUnit: victim.unit,
         aggressorUnit: aggressor.unit,
@@ -710,6 +1098,12 @@ export function resolveCombatLewdAccommodate(input: {
         bond: input.bond,
         trustedAccommodate: trusted,
         posture: session.posture,
+        cruelDry: input.cruelDry,
+        aggressorBerserk: input.aggressorBerserk,
+        rng: input.rng,
+        victimUnderwearItem,
+        bodyPresentation: session.bodyPresentation,
+        aggressorGenitalExposed: session.aggressorGenitalExposed,
       });
       session = {
         ...session,
@@ -718,17 +1112,71 @@ export function resolveCombatLewdAccommodate(input: {
       };
       victim = { ...victim, unit: beat.victimUnit };
       aggressor = { ...aggressor, unit: beat.aggressorUnit };
+      if (approachExpand && approachExpand.channels.length > 0) {
+        const friction = applyPartneredFrictionSpend({
+          recipient: victim.unit,
+          proactive: aggressor.unit,
+          channels: approachExpand.channels,
+          holdSeconds: segment,
+          thighOwnerUnderwear: victimUnderwearItem,
+        });
+        victim = { ...victim, unit: friction.recipient };
+        aggressor = { ...aggressor, unit: friction.proactive };
+        if (friction.note) log.push(`[approach] ${friction.note}`);
+      }
+      if (intent.family === 'approach' && approachExpand) {
+        const overlay = synthesizeCombatApproachVictimOverlay({
+          styleId: intent.styleId,
+          channels: approachExpand.channels,
+          victim: victim.unit,
+          victimArousal: session.victimArousal,
+          bond: input.bond,
+          trustedAccommodate: trusted,
+          aggressorBerserk: input.aggressorBerserk,
+          aggressorIsEnemy: aggressor.unit.allegiance === 'enemy',
+          pickSalt: session.beatIndex * 17 + Math.round(segment * 10),
+        });
+        if (overlay) {
+          extraProse = [extraProse, overlay.prose].filter(Boolean).join(' ');
+          log.push(
+            `[victim-overlay] ${overlay.tone}${overlay.hitch ? '+hitch' : ''} · ${overlay.entryId}`
+          );
+          log.push(
+            `[victim-overlay] A/M/V ${overlay.action} / ${overlay.motion} / ${overlay.voice}`
+          );
+        }
+        const recent = [
+          ...(session.npcRecentApproachStyleIds ?? []),
+          intent.styleId,
+        ].slice(-4);
+        session = {
+          ...session,
+          npcRecentApproachStyleIds: recent,
+          npcLastApproachStyleId: intent.styleId,
+        };
+      }
       if (beat.aggressorClimaxed) {
         aggressorClimaxed = true;
         log.push(
           `[berserk] ${aggressor.unit.name}'s orgasm breaks berserk (Lab clears rage overlay).`
         );
       }
-      if (intent.family === 'penetrate' && !clothBlocked) {
+      if (beatIntent.family === 'penetrate' && !clothBlocked) {
+        const friction = beat.penetratorFriction;
         session = {
           ...session,
-          npcPreferPenetrateMode: intent.mode,
+          npcPreferPenetrateMode: beatIntent.mode,
+          ...(friction?.uncomfortable && friction.orifice
+            ? { aggressorPrefersLubricateOrifice: friction.orifice }
+            : {}),
         };
+        if (friction?.uncomfortable) {
+          // Abort remaining dry penetrate — aggressor reverts toward prep.
+          willSplitLongAct = false;
+          log.push(
+            `[lube] ${session.aggressorName} finds the dry entry uncomfortable — pulls back to lubricate.`
+          );
+        }
       }
       log.push(
         ...beat.log.map(
@@ -745,35 +1193,36 @@ export function resolveCombatLewdAccommodate(input: {
         aggressor,
         COMBAT_TUNING.combatLewd.aggressorAngerWaneOnSexualAct,
         log,
-        intent.family === 'penetrate'
+        beatIntent.family === 'penetrate'
           ? 'waned in penetration'
-          : 'waned in the caress'
+          : intent.family === 'approach'
+            ? 'waned in the approach'
+            : 'waned in the caress'
       );
     }
+
+    // Presentation writers run even when cloth blocks the stim beat.
+    session = applyLiveBodyPresentationWriters({
+      session,
+      intent,
+      seconds: segment,
+      trusted,
+      bond: input.bond,
+      victimUnit: victim.unit,
+      log,
+    });
 
     if (willSplitLongAct && !clothBlocked) {
       const remainingDur = roundToThousandths(
         Math.max(0.1, intent.durationSeconds - segment)
       );
       const reachedCheck = segment >= splitAt! - 0.05;
-      const continued: CombatLewdPendingIntent =
-        intent.family === 'touch'
-          ? {
-              ...intent,
-              durationSeconds: remainingDur,
-              costSeconds: remainingDur,
-              label: reachedCheck
-                ? `${intent.label} (continues)`
-                : intent.label,
-            }
-          : {
-              ...intent,
-              durationSeconds: remainingDur,
-              costSeconds: remainingDur,
-              label: reachedCheck
-                ? `${intent.label} (continues)`
-                : intent.label,
-            };
+      const continued: CombatLewdPendingIntent = {
+        ...intent,
+        durationSeconds: remainingDur,
+        costSeconds: remainingDur,
+        label: reachedCheck ? `${intent.label} (continues)` : intent.label,
+      };
 
       if (trusted) {
         const bump = COMBAT_TUNING.combatLewd.accommodateTrustedArousal;
@@ -897,12 +1346,22 @@ export function resolveCombatLewdAccommodate(input: {
       ...session.aggressorArousal,
       posture,
     };
+    const nextStance = defaultAggressorStance({
+      victimIntent: intent.toIntent,
+      aggressorSex: input.aggressor.unit.sex,
+      victimSex: input.victim.unit.sex,
+    });
     session = {
       ...session,
       intent: intent.toIntent,
       posture,
       victimArousal: va,
       aggressorArousal: aa,
+      aggressorStance: nextStance,
+      aggressorMount: legacyMountFromStance(
+        nextStance,
+        session.aggressorMount
+      ),
       willToResist: roundToThousandths(
         Math.max(0, session.willToResist - 0.02 * intent.degrees)
       ),
@@ -910,6 +1369,34 @@ export function resolveCombatLewdAccommodate(input: {
     extraProse = `Posture is now ${posture}.`;
     log.push(
       `Shift ${intent.fromIntent} → ${intent.toIntent} (${intent.degrees}° · ${intent.costSeconds.toFixed(1)}s).`
+    );
+    if (nextStance) {
+      log.push(`[stance] Reseeded aggressor stance → ${nextStance}.`);
+    }
+  } else if (intent.family === 'shiftStance') {
+    const to = intent.toStance as AggressorRelativeStanceId;
+    let nextPresentation = session.bodyPresentation;
+    if (stanceLocksHkChestDownOpen(to)) {
+      const before = nextPresentation;
+      nextPresentation = clampHkPresentationClosed(before);
+      if (
+        (before?.backArch01 ?? 0) > (nextPresentation.backArch01 ?? 0) + 1e-6 ||
+        (before?.thighOpen01 ?? 0) > (nextPresentation.thighOpen01 ?? 0) + 1e-6
+      ) {
+        log.push(
+          '[arch] Face-mount / semirecumbent force-oral — chest-down open clamped shut (head must stay raised).'
+        );
+      }
+    }
+    session = {
+      ...session,
+      aggressorStance: to,
+      aggressorMount: legacyMountFromStance(to, session.aggressorMount),
+      bodyPresentation: nextPresentation,
+    };
+    extraProse = `Aggressor stance is now ${intent.toLabel}.`;
+    log.push(
+      `Shift stance ${intent.fromStance} → ${intent.toStance} (${intent.costSeconds.toFixed(1)}s).`
     );
   }
 

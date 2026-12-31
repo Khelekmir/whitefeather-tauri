@@ -73,6 +73,12 @@ export interface AdvanceWeatherOpts {
    * but exposure shelter is separate — weather itself can still rain outside.
    */
   sleeping?: boolean;
+  /**
+   * Hour boundaries crossed by a step shorter than `skyRollMinHours`.
+   * A 15-minute step still rolls once when it crosses an hour. Longer
+   * chunks keep the existing one-roll-per-whole-hour count.
+   */
+  hourBoundaries?: number;
 }
 
 /**
@@ -96,9 +102,12 @@ export function advanceWeather(
   }
 
   let sky = opts?.forceSky ?? state.sky;
-  if (!opts?.forceSky && h >= C.skyRollMinHours) {
-    // One roll per whole hour chunk advanced (cap rolls for long sleeps).
-    const rolls = Math.min(8, Math.floor(h));
+  if (!opts?.forceSky) {
+    // One roll per whole hour. A short step supplies the boundaries it crossed.
+    const rolls =
+      h >= C.skyRollMinHours
+        ? Math.min(8, Math.floor(h))
+        : Math.min(8, Math.max(0, Math.floor(opts?.hourBoundaries ?? 0)));
     for (let i = 0; i < rolls; i++) {
       sky = pickSky(sky, rng);
     }

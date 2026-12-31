@@ -34,6 +34,7 @@ export type FluidSampleKind =
   | 'semen'
   | 'preEjaculate'
   | 'femaleEjaculate'
+  | 'femaleSquirt'
   | 'vaginalSecretion'
   | 'saliva'
   | 'blood'

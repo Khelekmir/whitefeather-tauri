@@ -1,5 +1,6 @@
 /**
  * Apply progressive task plan slices and completion mutations to lab state.
+ * Road stops feed the company from the purse or the host.
  */
 
 import {
@@ -25,8 +26,33 @@ import {
   listCarePriorityParts,
   VULNERARY_TEMPLATE_ID,
 } from '../combat/woundCare';
+import {
+  drinkClean,
+  drinkUnsafe,
+  easeGutSickness,
+  relieveBladder,
+  startleLeak,
+} from '../lewd/bodyWaterEvents';
+import { emptyBowel } from './bowelFill';
 import { batheClearSkinSoil, launderUnderwear } from '../lewd/fluidSoil';
 import { nudgeEmotionsBiased } from './emotionState';
+import {
+  buyProvisions,
+  cookSharedMeal,
+  startCampfire,
+  estateTable,
+  forageSupplies,
+  houseTable,
+  huntGame,
+  offerFavorite,
+  savePortion,
+  shareSweet,
+  sitMeal,
+  snareGame,
+  tavernSupper,
+  trapGame,
+  type PartyPantry,
+} from './partyPantry';
 import { scaleShortTermDeltaForMood } from './moodStReceptivity';
 import {
   ensureBidirectional,
@@ -121,6 +147,10 @@ function applyPressureDelta(
 export interface TaskClockWorldState {
   unitsById: Record<string, DetailedUnit>;
   relationships: RelationshipGraph;
+  /** Shared purse and larder. Omitted scenes leave food mutations idle. */
+  pantry?: PartyPantry;
+  /** Rain and wet ground for a camp fire. Omitted is a dry road. */
+  camp?: { precip01: number; surfaceWet01: number };
 }
 
 export interface ApplyBundleResult {
@@ -188,7 +218,7 @@ function applyBundle(
     unitsById[unitId] = nudgeEmotionsBiased(u, raw).unit;
   }
 
-  return { state: { unitsById, relationships }, log, flags };
+  return { state: { ...state, unitsById, relationships }, log, flags };
 }
 
 function runTendWounds(
@@ -241,11 +271,31 @@ function runTendWounds(
   };
 }
 
+function unitsFor(
+  unitsById: Record<string, DetailedUnit>,
+  ids: string[]
+): DetailedUnit[] {
+  const out: DetailedUnit[] = [];
+  for (const id of ids) {
+    const unit = unitsById[id];
+    if (unit) out.push(unit);
+  }
+  return out;
+}
+
+function writeUnits(
+  unitsById: Record<string, DetailedUnit>,
+  units: DetailedUnit[]
+): void {
+  for (const unit of units) unitsById[unit.id] = unit;
+}
+
 function applyMutation(
   state: TaskClockWorldState,
   mut: TaskCompletionMutation
 ): ApplyBundleResult {
   const unitsById = { ...state.unitsById };
+  let pantry = state.pantry;
   const log: string[] = [];
   const flags: string[] = [];
 
@@ -280,12 +330,169 @@ function applyMutation(
       flags.push(...tended.flags);
       break;
     }
+    case 'emptyBladder': {
+      const u = unitsById[mut.unitId];
+      if (!u) break;
+      const relieved = relieveBladder(u);
+      unitsById[mut.unitId] = relieved.unit;
+      log.push(`${u.name} steps away and relieves themself.`);
+      break;
+    }
+    case 'emptyBowel': {
+      const u = unitsById[mut.unitId];
+      if (!u) break;
+      unitsById[mut.unitId] = emptyBowel(u, { alsoBladder: mut.alsoBladder });
+      log.push(`${u.name} steps farther off.`);
+      break;
+    }
+    case 'startleLeak': {
+      const u = unitsById[mut.unitId];
+      if (!u) break;
+      const leaked = startleLeak(u);
+      unitsById[mut.unitId] = leaked.unit;
+      if (leaked.note) log.push(leaked.note);
+      else log.push(`${u.name} startles and keeps hold.`);
+      break;
+    }
+    case 'drinkClean': {
+      const u = unitsById[mut.unitId];
+      if (!u) break;
+      unitsById[mut.unitId] = drinkClean(u);
+      log.push(`${u.name} drinks.`);
+      break;
+    }
+    case 'drinkUnsafe': {
+      const u = unitsById[mut.unitId];
+      if (!u) break;
+      unitsById[mut.unitId] = drinkUnsafe(u);
+      log.push(`${u.name} drinks water that does not smell right.`);
+      break;
+    }
+    case 'easeGut': {
+      const u = unitsById[mut.unitId];
+      if (!u) break;
+      unitsById[mut.unitId] = easeGutSickness(u);
+      log.push(`${u.name} rests through the gut sickness.`);
+      break;
+    }
+    case 'buyProvisions': {
+      if (!pantry) break;
+      const bought = buyProvisions(pantry);
+      pantry = bought.pantry;
+      log.push(bought.note);
+      break;
+    }
+    case 'tavernSupper': {
+      if (!pantry) break;
+      const served = tavernSupper(pantry, unitsById);
+      pantry = served.pantry;
+      writeUnits(unitsById, served.units);
+      log.push(served.note);
+      break;
+    }
+    case 'houseTable': {
+      if (!pantry) break;
+      const served = houseTable(pantry, unitsById);
+      pantry = served.pantry;
+      writeUnits(unitsById, served.units);
+      log.push(served.note);
+      break;
+    }
+    case 'estateTable': {
+      if (!pantry) break;
+      const served = estateTable(pantry, unitsById);
+      pantry = served.pantry;
+      writeUnits(unitsById, served.units);
+      log.push(served.note);
+      break;
+    }
+    case 'forageSupplies': {
+      if (!pantry) break;
+      const hauled = forageSupplies(pantry);
+      pantry = hauled.pantry;
+      log.push(hauled.note);
+      break;
+    }
+    case 'huntGame': {
+      if (!pantry) break;
+      const hauled = huntGame(pantry);
+      pantry = hauled.pantry;
+      log.push(hauled.note);
+      break;
+    }
+    case 'snareGame': {
+      if (!pantry) break;
+      const hauled = snareGame(pantry);
+      pantry = hauled.pantry;
+      log.push(hauled.note);
+      break;
+    }
+    case 'trapGame': {
+      if (!pantry) break;
+      const hauled = trapGame(pantry);
+      pantry = hauled.pantry;
+      log.push(hauled.note);
+      break;
+    }
+    case 'cookSharedMeal': {
+      if (!pantry) break;
+      const cooked = cookSharedMeal(pantry, unitsFor(unitsById, mut.unitIds));
+      pantry = cooked.pantry;
+      writeUnits(unitsById, cooked.units);
+      log.push(cooked.note);
+      break;
+    }
+    case 'startCampfire': {
+      const unit = unitsById[mut.unitId];
+      if (!unit) break;
+      const fire = startCampfire(unit, state.camp);
+      log.push(fire.note);
+      flags.push(fire.lit ? 'campfire_lit' : 'campfire_failed');
+      break;
+    }
+    case 'sitMeal': {
+      if (!pantry) break;
+      const sat = sitMeal(pantry, unitsFor(unitsById, mut.unitIds));
+      pantry = sat.pantry;
+      writeUnits(unitsById, sat.units);
+      log.push(sat.note);
+      break;
+    }
+    case 'shareSweet': {
+      if (!pantry) break;
+      const shared = shareSweet(pantry, unitsFor(unitsById, mut.unitIds));
+      pantry = shared.pantry;
+      writeUnits(unitsById, shared.units);
+      log.push(shared.note);
+      break;
+    }
+    case 'offerFavorite': {
+      if (!pantry) break;
+      const giver = unitsById[mut.fromId];
+      const recipient = unitsById[mut.toId];
+      if (!giver || !recipient) break;
+      const offered = offerFavorite(pantry, giver, recipient);
+      pantry = offered.pantry;
+      unitsById[offered.giver.id] = offered.giver;
+      unitsById[offered.recipient.id] = offered.recipient;
+      log.push(offered.note);
+      break;
+    }
+    case 'savePortion': {
+      if (!pantry) break;
+      const recipient = unitsById[mut.toId];
+      if (!recipient) break;
+      const saved = savePortion(pantry, recipient);
+      pantry = saved.pantry;
+      log.push(saved.note);
+      break;
+    }
     case 'none':
       break;
   }
 
   return {
-    state: { unitsById, relationships: state.relationships },
+    state: { ...state, unitsById, relationships: state.relationships, pantry },
     log,
     flags,
   };

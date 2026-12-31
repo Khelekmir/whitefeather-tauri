@@ -22,6 +22,7 @@ import {
   canCommitPenetrateMode,
   garmentClearsAccess,
   layeredNecessaryStripTargets,
+  penetrateNeedsAggressorPenis,
 } from './combatLewdClothingLayers';
 import { COMBAT_TUNING } from './combatTuning';
 import { roundToThousandths } from './penalties';
@@ -117,6 +118,84 @@ export function dryPenetrateTax(input: {
     discomfortPhys: t.dryPenetrateDiscomfortPhys,
     discomfortPsych: t.dryPenetrateDiscomfortPsych,
     arousalMult: t.dryPenetrateArousalMult,
+  };
+}
+
+export type PenetratorDryFrictionResult = {
+  /** Same readiness gate as dryPenetrateTax (orifice not lube-ready). */
+  dry: boolean;
+  orifice: CombatLewdPrepOrifice | null;
+  comfort01: number;
+  /**
+   * Penis-insert only. True when the penetrator finds dry friction unpleasant
+   * enough to prefer lubricating (cruelDry + berserk raise tolerate chance).
+   */
+  uncomfortable: boolean;
+  discomfortPhys: number;
+  discomfortPsych: number;
+  arousalMult: number;
+  /** Deterministic tolerate01 used for the roll (debug / Lab). */
+  tolerate01: number;
+};
+
+/**
+ * ♂ penetrator dry-friction on the same orifice readiness gate as the ♀ tax.
+ * Digital / oral modes do not apply shaft friction discomfort.
+ * Tolerance: base low; +cruelDry profile; +berserk.
+ */
+export function evaluatePenetratorDryFriction(input: {
+  victim: DetailedUnit;
+  mode: CombatLewdPenetrateModeId;
+  /** 0–1 cruelDry from aggressor act profile. */
+  cruelDry?: number;
+  berserk?: boolean;
+  rng?: () => number;
+}): PenetratorDryFrictionResult {
+  const tax = dryPenetrateTax({ victim: input.victim, mode: input.mode });
+  const empty = (): PenetratorDryFrictionResult => ({
+    dry: tax.dry,
+    orifice: tax.orifice,
+    comfort01: tax.comfort01,
+    uncomfortable: false,
+    discomfortPhys: 0,
+    discomfortPsych: 0,
+    arousalMult: 1,
+    tolerate01: 1,
+  });
+  if (!tax.dry || !tax.orifice) return empty();
+  if (!penetrateNeedsAggressorPenis(input.mode)) return empty();
+
+  const t = COMBAT_TUNING.combatLewd;
+  // Default matches DEFAULT_AGGRESSOR_ACT_PROFILE.cruelDry.
+  const cruel = Math.max(0, Math.min(1, input.cruelDry ?? 0.12));
+  let tolerate01 =
+    t.penetratorDryTolerateBase +
+    cruel * t.penetratorDryToleratePerCruelDry +
+    (input.berserk ? t.penetratorDryTolerateBerserk : 0);
+  tolerate01 = Math.max(0, Math.min(0.95, tolerate01));
+  const rng = input.rng ?? Math.random;
+  const uncomfortable = rng() >= tolerate01;
+  if (!uncomfortable) {
+    return {
+      dry: true,
+      orifice: tax.orifice,
+      comfort01: tax.comfort01,
+      uncomfortable: false,
+      discomfortPhys: 0,
+      discomfortPsych: 0,
+      arousalMult: 1,
+      tolerate01,
+    };
+  }
+  return {
+    dry: true,
+    orifice: tax.orifice,
+    comfort01: tax.comfort01,
+    uncomfortable: true,
+    discomfortPhys: t.penetratorDryDiscomfortPhys,
+    discomfortPsych: t.penetratorDryDiscomfortPsych,
+    arousalMult: t.penetratorDryArousalMult,
+    tolerate01,
   };
 }
 

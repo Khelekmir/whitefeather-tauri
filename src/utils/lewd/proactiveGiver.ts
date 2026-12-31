@@ -9,6 +9,8 @@ import {
   type RelationshipGraph,
 } from '../social/relationshipState';
 import { requiredArousalForAct } from './arousalGate';
+import { warmthRegardPaint } from './dispositionLewd';
+import { alcoholLewdShape } from './alcoholLewdArousal';
 import { alcoholInhibitionBudgetCredit } from './bacLewdInhibition';
 import { erogenousRank } from './erogenous';
 import {
@@ -149,7 +151,8 @@ export function effectivePartnerRegard(proactive: DetailedUnit): number {
   const courage = liquidCourage01(proactive);
   const erosion =
     courage * T.proactive.partnerHold.liquidCourage.maxRegardErosion;
-  return clamp(raw + paint - erosion, 0, 10);
+  const warmth = warmthRegardPaint(proactive);
+  return clamp(raw + paint + warmth - erosion, 0, 10);
 }
 
 /** @deprecated Prefer physicalAttractionPushMult(observer, target). */
@@ -340,7 +343,10 @@ export function evaluateProactivePush(
           action.intimacy,
           targetBit.intimacy,
           targetBit.sensitivity,
-          { bondEase01 }
+          {
+            bondEase01,
+            alcoholWarmth01: alcoholLewdShape(proactive).warmth01,
+          }
         )
       );
     }

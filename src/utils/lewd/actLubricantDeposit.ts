@@ -7,10 +7,7 @@
 import type { Unit as DetailedUnit } from '../../types/characters';
 import type { LewdChannel } from './lewdChannels';
 import { LEWD_TUNING as T } from './lewdTuning';
-import {
-  orificeFamilyFromTarget,
-  orificeIdForFamily,
-} from './orificePlayState';
+import { slickSiteFromTarget } from './frictionSlickSpend';
 import {
   addOrificeSlickLayer,
   blendOrificeSlick,
@@ -129,10 +126,9 @@ export function applySalivaDepositsFromChannels(
     const actionMult =
       S.actionMult[ch.actionId as keyof typeof S.actionMult] ?? 0;
     if (actionMult <= 0) continue;
-    const family = orificeFamilyFromTarget(ch.targetPart);
-    if (!family) continue;
-    // Mouth receiving tongue is normal; still deposit saliva into mouth slick.
-    const orifice = orificeIdForFamily(family);
+    const orifice = slickSiteFromTarget(ch.targetPart);
+    // Mouth / cleavage / vagina / anus — tongue deposits into that slick site.
+    if (!orifice) continue;
     const intensity01 = clamp01(
       (Math.max(1, ch.intensity) || 5) / S.intensityDivisor
     );

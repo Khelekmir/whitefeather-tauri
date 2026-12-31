@@ -496,6 +496,69 @@ export const BLACKFANG_SHAMAN_F_SEXUAL_APPETITES: SexualAppetites = apps(
   }
 );
 
+/** Cold Mercenary — methodical cruel lead; controlled, prep-aware, surprise-anal / deny. */
+export const MERC_COLD_SEXUAL_APPETITES: SexualAppetites = apps(
+  {
+    anal: 8,
+    vaginal: 7,
+    digitalVaginal: 7,
+    digitalAnal: 8,
+    throatControl: 7,
+    impact: 6,
+    strip: 6,
+    finishAnal: 7,
+    finishBody: 6,
+    finishFace: 5,
+    cunnilingusGive: 5,
+    prepLick: 6,
+    intercrural: 6,
+    kiss: 3,
+    breastPlay: 4,
+    finishVaginal: 5,
+    manual: 5,
+  },
+  {
+    fellatioReceive: 4,
+    strip: 3,
+    anal: 3,
+    impact: 3,
+    kiss: 2,
+    vaginal: 3,
+  }
+);
+
+/** Deny Mercenary — teasing deny sadist; clitAvoid / mean deny as identity. */
+export const MERC_DENY_SEXUAL_APPETITES: SexualAppetites = apps(
+  {
+    digitalVaginal: 8,
+    cunnilingusGive: 7,
+    monsPlay: 7,
+    impact: 6,
+    strip: 6,
+    buttockPlay: 6,
+    kiss: 5,
+    breastPlay: 5,
+    nippleOralGive: 5,
+    sheathe: 5,
+    throatControl: 5,
+    anal: 4,
+    finishFace: 4,
+    finishBody: 5,
+    manual: 6,
+  },
+  {
+    cunnilingusReceive: 6,
+    digitalVaginal: 6,
+    strip: 5,
+    impact: 5,
+    vaginal: 5,
+    kiss: 5,
+    breastPlay: 5,
+    anal: 3,
+    fellatioGive: 4,
+  }
+);
+
 export const CAST_SEXUAL_APPETITES: Record<string, SexualAppetites> = {
   unit_sain: SAIN_SEXUAL_APPETITES,
   unit_kent: KENT_SEXUAL_APPETITES,
@@ -513,6 +576,8 @@ export const CAST_SEXUAL_APPETITES: Record<string, SexualAppetites> = {
   unit_natalie: NATALIE_SEXUAL_APPETITES,
   unit_lucy: LUCY_SEXUAL_APPETITES,
   unit_blackfang_shaman_f: BLACKFANG_SHAMAN_F_SEXUAL_APPETITES,
+  unit_merc_cold: MERC_COLD_SEXUAL_APPETITES,
+  unit_merc_deny: MERC_DENY_SEXUAL_APPETITES,
 };
 
 export function sexualAppetitesForCastId(

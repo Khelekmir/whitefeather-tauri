@@ -1,3 +1,4 @@
+import { CAST_TRADE } from './social/tradeSkills';
 import {
   BODY_PARTS,
   createDetailedUnit,
@@ -18,6 +19,8 @@ import {
   LUCY_ITEMIZED_LEWD,
   LYN_ITEMIZED_LEWD,
   MATTHEW_ITEMIZED_LEWD,
+  MERC_COLD_ITEMIZED_LEWD,
+  MERC_DENY_ITEMIZED_LEWD,
   NATALIE_ITEMIZED_LEWD,
   SAIN_ITEMIZED_LEWD,
   SAPPHIRA_ITEMIZED_LEWD,
@@ -30,10 +33,11 @@ import { COMBAT_CAST_INVENTORIES } from './starters/combatCastInventory';
  * Detailed combat test cast — Amberyl, Sain, Lyn, Kent, Serra, Florina,
  * Wil, Sapphira (bow), Matthew (dagger / organ pierce), Dorcas (axe),
  * Natalie (civilian caregiver — untrained combat), Brigand (2H axe tester),
- * Erk (anima mage), Lucy (female Lucius / light), Black Fang shamans M/F (dark).
+ * Erk (anima mage), Lucy (female Lucius / light), Black Fang shamans M/F (dark),
+ * Cold Mercenary / Deny Mercenary (combat-lewd cruel / deny testers).
  * Combat/social from player_character_reduced.csv / placeholders.
  * Equipment ids come from combatCastInventory (catalog templates → instances).
- * Ages are Whitefeather-project (18+), not FE canon.
+ * Ages are Whitefeather-project (21+ lewd adult), not FE canon.
  */
 
 function skillPatch(skills: Record<string, number>): WeaponSkillPatch {
@@ -111,6 +115,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('moderately fast'),
         stressDecay: rate('moderately slow'),
         note: 'Feisty, loyal, anxious; swift thinker but lacks confidence; longs to be needed by a strong companion.',
+        /** Feisty but anxious; hidden motives; not vain. */
+        disposition: {
+          bravery: 6,
+          composure: 4,
+          warmth: 6,
+          restraint: 5,
+          candor: 3,
+          pride: 5,
+        },
         alcoholTolerance: { beer: 1.2, wine: 1.1, liquor: 0.9, mead: 1.1 },
         // Worrier overlay: same blend as another San–Cho, but stress rests higher and sticks.
         pressureMods: {
@@ -193,15 +206,23 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         ovulationCycleLength: 26,
         /** Eager / anxious heat — elevated E+T, softer P. */
         hormoneSwing: { estrogen: 1.12, testosterone: 1.18, progesterone: 0.88 },
-        /**
-         * Deep anal at tip → powerful squirting volume.
-         * Wired when climax tip channels include rectumDeep / anus.
-         */
-        climaxTipMods: {
-          volumeMult: 1.85,
-          tipTargetIncludes: ['rectumDeep', 'rectumShallow', 'anus'],
-          label: 'anal squirt',
+        /** Eager heat — slightly wetter baseline; ordinary bleed. */
+        cycleFluidTraits: {
+          leukorrheaMult: 1.18,
+          menstrualFlowMult: 0.92,
+          sleepPoolMult: 1.05,
+          ambientSlickBias: 0.04,
         },
+        /** Eager heat — quick arousal slick; mid-high Skene; ordinary refill. */
+        eroticFluidTraits: {
+          arousalSecretionMult: 1.2,
+          ejaculateVolumeMult: 1.1,
+          bladderFillMult: 1.05,
+        },
+        /**
+         * climaxTipMods erased for now — hybrid B+C+A gates handle wet/squirt.
+         * Re-decide Amberyl anal-squirt special afterwards if still wanted.
+         */
       },
       dynamic: {
         lust: 52,
@@ -280,6 +301,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('pretty slow'),
         stressDecay: rate('rapid'),
         note: 'Reckless, loyal, optimistic; bounces back from wounds/rejections; anger at betrayal but quickly refocuses on joy.',
+        /** Reckless courage, open heart, little self-command. */
+        disposition: {
+          bravery: 7,
+          composure: 6,
+          warmth: 7,
+          restraint: 3,
+          candor: 7,
+          pride: 7,
+        },
         alcoholTolerance: { beer: 1.7, wine: 1.6, liquor: 1.6, mead: 1.5 },
         pressureMods: {
           baselineOffset: { stress: -8, pride: 10, belonging: 8, agency: 6, lust: 8 },
@@ -432,6 +462,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('moderate'),
         stressDecay: rate('rapid'),
         note: 'Friendly, determined, positive, resilient; quick to anger but recovers fast; strong justice sense, persistent despite losses (tribe massacre, battles). Not Whitewing-raised — F→F desire starts resistant but erodable via skinship / Florina’s culture.',
+        /** Sacaean hold: nerve, steadiness, and self-regard under pressure. */
+        disposition: {
+          bravery: 8,
+          composure: 7,
+          warmth: 7,
+          restraint: 6,
+          candor: 7,
+          pride: 8,
+        },
         alcoholTolerance: { beer: 1.7, wine: 1.5, liquor: 1.4, mead: 1.6 },
         pressureMods: {
           baselineOffset: { agency: 12, pride: 8, stress: -5, belonging: 5, lust: -4 },
@@ -515,6 +554,19 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         ovulationCycleLength: 28,
         /** Reserved warrior — muted E/T peaks, mild P up. */
         hormoneSwing: { estrogen: 0.88, testosterone: 0.85, progesterone: 1.05 },
+        /** Athletic plains — quiet discharge, light-mid bleed. */
+        cycleFluidTraits: {
+          leukorrheaMult: 0.78,
+          menstrualFlowMult: 0.85,
+          sleepPoolMult: 0.9,
+          ambientSlickBias: -0.03,
+        },
+        /** Reserved warrior — slower arousal slick; modest Skene. */
+        eroticFluidTraits: {
+          arousalSecretionMult: 0.82,
+          ejaculateVolumeMult: 0.9,
+          bladderFillMult: 0.95,
+        },
       },
       dynamic: {
         lust: 22,
@@ -595,6 +647,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('slow'),
         stressDecay: rate('fast'),
         note: 'Serious, virtuous, chivalrous; stable duty-focus; happiness in service; anxious in crises but recovers steadily.',
+        /** Duty nerve — plain, restrained; pride is service, not vanity. */
+        disposition: {
+          bravery: 7,
+          composure: 7,
+          warmth: 6,
+          restraint: 8,
+          candor: 8,
+          pride: 6,
+        },
         alcoholTolerance: { beer: 1.5, wine: 1.4, liquor: 1.4, mead: 1.3 },
         pressureMods: {
           baselineOffset: { agency: 10, pride: 6, stress: -4, lust: -6, shame: -4 },
@@ -732,6 +793,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('moderate'),
         stressDecay: rate('fast'),
         note: 'Self-centered but caring; boisterous, high-spirited; annoys under stress but empathizes deeply; quick recovery. Ostian — not Whitewing; F→F starts as novelty/resistance, not native appetite.',
+        /** Loud and proud; face slips under stress; says everything. */
+        disposition: {
+          bravery: 6,
+          composure: 4,
+          warmth: 6,
+          restraint: 3,
+          candor: 8,
+          pride: 8,
+        },
         alcoholTolerance: { beer: 0.7, wine: 0.5, liquor: 0.4, mead: 0.8 },
         pressureMods: {
           baselineOffset: { pride: 14, belonging: 4, shame: -2, stress: 5, lust: 4 },
@@ -814,6 +884,19 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         ovulationCycleLength: 24,
         /** Ordinary E, low T, high P — sharper luteal cool-down. */
         hormoneSwing: { estrogen: 1.02, testosterone: 0.86, progesterone: 1.16 },
+        /** Short cycle — heavier bleed than her frame suggests; ordinary slick. */
+        cycleFluidTraits: {
+          leukorrheaMult: 0.95,
+          menstrualFlowMult: 1.28,
+          sleepPoolMult: 1.1,
+          ambientSlickBias: 0,
+        },
+        /** Performative — ordinary arousal slick; richer Skene than expected. */
+        eroticFluidTraits: {
+          arousalSecretionMult: 1.0,
+          ejaculateVolumeMult: 1.18,
+          bladderFillMult: 1.0,
+        },
       },
       dynamic: {
         lust: 30,
@@ -892,6 +975,17 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('fast'),
         stressDecay: rate('moderately slow'),
         note: 'Shy, fearful of men, kind; Whitewing culture — sapphic bonding is home terrain. Grows confident slowly; embarrasses/cries easily; resilient when volunteering for danger.',
+        /** Can volunteer (bravery not 1); body and pride give out. */
+        disposition: {
+          bravery: 4,
+          composure: 3,
+          warmth: 8,
+          restraint: 5,
+          candor: 6,
+          pride: 3,
+        },
+        /** Class flag, not orientation. Shrinks approach to men; attractedToBoys stays false. */
+        socialAversions: { men: 0.6 },
         alcoholTolerance: { beer: 0.6, wine: 0.5, liquor: 0.5, mead: 0.9 },
         pressureMods: {
           baselineOffset: {
@@ -1007,6 +1101,19 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         ovulationCycleLength: 25,
         /** High E, low T+P — warm receptivity, soft urge, milder luteal damp. */
         hormoneSwing: { estrogen: 1.18, testosterone: 0.88, progesterone: 0.86 },
+        /** High-E flyer — sneakily slick ambient; light bleed, sleep-pools. */
+        cycleFluidTraits: {
+          leukorrheaMult: 1.22,
+          menstrualFlowMult: 0.68,
+          sleepPoolMult: 1.25,
+          ambientSlickBias: 0.06,
+        },
+        /** High-E — quick arousal slick; soft Skene; decent refill. */
+        eroticFluidTraits: {
+          arousalSecretionMult: 1.25,
+          ejaculateVolumeMult: 0.85,
+          bladderFillMult: 1.1,
+        },
       },
       dynamic: {
         lust: 24,
@@ -1082,6 +1189,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('pretty slow'),
         stressDecay: rate('fast'),
         note: 'Cheerful, casual; motivated, adaptable; reflects on failures but bounces back enthusiastically. Primary bow tester.',
+        /** Easy company; a bit loose, not fragile. */
+        disposition: {
+          bravery: 6,
+          composure: 6,
+          warmth: 6,
+          restraint: 4,
+          candor: 7,
+          pride: 5,
+        },
         alcoholTolerance: { beer: 1.2, wine: 1.0, liquor: 0.9, mead: 1.1 },
         pressureMods: {
           baselineOffset: {
@@ -1220,6 +1336,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('moderate'),
         stressDecay: rate('moderately fast'),
         note: 'Virtuous, ambitious; wanderlust; grieved by city corruption. Primary bow tester (recurve).',
+        /** Noble ambition — leaves the city; pride without Serra's volume. */
+        disposition: {
+          bravery: 6,
+          composure: 5,
+          warmth: 6,
+          restraint: 5,
+          candor: 6,
+          pride: 7,
+        },
         alcoholTolerance: { beer: 0.7, wine: 0.9, liquor: 0.5, mead: 0.8 },
         pressureMods: {
           baselineOffset: {
@@ -1297,6 +1422,19 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         ovulationCycleLength: 28,
         /** Restless damoiselle — high E, elevated T, softer P. */
         hormoneSwing: { estrogen: 1.15, testosterone: 1.1, progesterone: 0.9 },
+        /** Restless noble — fertile-window damp shows; mid flow. */
+        cycleFluidTraits: {
+          leukorrheaMult: 1.15,
+          menstrualFlowMult: 1.08,
+          sleepPoolMult: 1.0,
+          ambientSlickBias: 0.05,
+        },
+        /** Restless — elevated arousal slick; mid Skene / refill. */
+        eroticFluidTraits: {
+          arousalSecretionMult: 1.15,
+          ejaculateVolumeMult: 1.05,
+          bladderFillMult: 1.08,
+        },
       },
       dynamic: {
         lust: 22,
@@ -1371,6 +1509,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('slow'),
         stressDecay: rate('moderately fast'),
         note: 'Measured, professional; speaks little; trusts steel over speeches.',
+        /** Professional calm; reserved, not cruel. */
+        disposition: {
+          bravery: 7,
+          composure: 8,
+          warmth: 4,
+          restraint: 8,
+          candor: 4,
+          pride: 5,
+        },
         alcoholTolerance: { beer: 1.1, wine: 1.0, liquor: 1.05, mead: 1.0 },
       },
       dynamic: {
@@ -1504,6 +1651,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('slow'),
         stressDecay: rate('moderately fast'),
         note: 'Quiet, devoted (to Natalie); calm, jaded; tender artistically; focused resilience for family.',
+        /** Stoic family man — steady, warm in private, few words. */
+        disposition: {
+          bravery: 7,
+          composure: 8,
+          warmth: 7,
+          restraint: 7,
+          candor: 4,
+          pride: 5,
+        },
         alcoholTolerance: { beer: 1.6, wine: 1.1, liquor: 1.2, mead: 1.3 },
         pressureMods: {
           baselineOffset: {
@@ -1665,6 +1821,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('moderately slow'),
         stressDecay: rate('moderately fast'),
         note: 'Kindhearted, worried (searches despite disability); trusting, relieved in reunion; optimistic recovery. Village first-aid — bandage and vulnerary, not a fighter.',
+        /** Caregiver nerve is ordinary; warmth is the defining trait. */
+        disposition: {
+          bravery: 5,
+          composure: 5,
+          warmth: 9,
+          restraint: 6,
+          candor: 7,
+          pride: 4,
+        },
         alcoholTolerance: { beer: 0.9, wine: 1.0, liquor: 0.7, mead: 0.95 },
         pressureMods: {
           baselineOffset: {
@@ -1767,6 +1932,19 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         ovulationCycleLength: 29,
         /** Settled caregiver — quiet E, low T, elevated P. */
         hormoneSwing: { estrogen: 0.94, testosterone: 0.87, progesterone: 1.14 },
+        /** Settled motherly — generous discharge + heavy flow (hidden tell). */
+        cycleFluidTraits: {
+          leukorrheaMult: 1.28,
+          menstrualFlowMult: 1.38,
+          sleepPoolMult: 1.15,
+          ambientSlickBias: 0.02,
+        },
+        /** Settled — warm arousal slick; mid Skene; slower bladder refill. */
+        eroticFluidTraits: {
+          arousalSecretionMult: 1.1,
+          ejaculateVolumeMult: 1.12,
+          bladderFillMult: 0.9,
+        },
       },
       dynamic: {
         lust: 20,
@@ -1849,6 +2027,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('moderately fast'),
         stressDecay: rate('normal'),
         note: 'Generic combat tester — unskilled axe thug for armor-chew and QTE matchups.',
+        /** Crude bravado — obvious, cold, no self-command. */
+        disposition: {
+          bravery: 5,
+          composure: 3,
+          warmth: 2,
+          restraint: 2,
+          candor: 6,
+          pride: 4,
+        },
         alcoholTolerance: { beer: 1.4, wine: 0.9, liquor: 1.3, mead: 1.1 },
         pressureMods: {
           baselineOffset: {
@@ -1964,6 +2151,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('moderately fast'),
         stressDecay: rate('slow'),
         note: 'Hard-working, self-deprecating; overexerts (health collapses); proud in studies but insecure vs. mentor; slow mood shifts.',
+        /** Study pride; poor self-limit; not a front-line nerve. */
+        disposition: {
+          bravery: 4,
+          composure: 5,
+          warmth: 5,
+          restraint: 4,
+          candor: 6,
+          pride: 6,
+        },
         alcoholTolerance: { beer: 0.6, wine: 0.9, liquor: 0.5, mead: 0.7 },
         pressureMods: {
           baselineOffset: {
@@ -2114,6 +2310,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('moderately fast'),
         stressDecay: rate('moderately slow'),
         note: "Kind, serene despite hardships (orphanage bullying); 'soul sickness' spikes stress; resilient but lingers on pain. Female Lucius line — same heart, lighter frame.",
+        /** Serene face, humble, ascetic restraint; nerve is quiet not martial. */
+        disposition: {
+          bravery: 5,
+          composure: 6,
+          warmth: 8,
+          restraint: 8,
+          candor: 6,
+          pride: 3,
+        },
         alcoholTolerance: { beer: 0.5, wine: 0.7, liquor: 0.35, mead: 0.6 },
         pressureMods: {
           baselineOffset: {
@@ -2197,6 +2402,19 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         attractedToGirls: false,
         ovulationCycleLength: 28,
         hormoneSwing: { estrogen: 0.95, testosterone: 0.82, progesterone: 1.08 },
+        /** Ascetic quiet — light discharge and bleed; dry ambient. */
+        cycleFluidTraits: {
+          leukorrheaMult: 0.72,
+          menstrualFlowMult: 0.7,
+          sleepPoolMult: 0.85,
+          ambientSlickBias: -0.04,
+        },
+        /** Ascetic — slow arousal slick; light Skene; slow refill. */
+        eroticFluidTraits: {
+          arousalSecretionMult: 0.75,
+          ejaculateVolumeMult: 0.72,
+          bladderFillMult: 0.8,
+        },
       },
       dynamic: {
         lust: 10,
@@ -2274,6 +2492,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('moderately fast'),
         stressDecay: rate('slow'),
         note: 'Generic dark-magic combat tester — Black Fang unpromoted shaman line.',
+        /** Generic Fang — cool, a little closed, otherwise ordinary. */
+        disposition: {
+          bravery: 5,
+          composure: 6,
+          warmth: 3,
+          restraint: 6,
+          candor: 4,
+          pride: 5,
+        },
         alcoholTolerance: { beer: 0.9, wine: 1.0, liquor: 0.85, mead: 0.8 },
         pressureMods: {
           baselineOffset: {
@@ -2389,6 +2616,15 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         stressGrowth: rate('moderately fast'),
         stressDecay: rate('slow'),
         note: 'Generic dark-magic combat tester — female Black Fang shaman; lighter HP/CON/STR, slightly higher MAG/RES.',
+        /** Same Fang sheet as the male tester. */
+        disposition: {
+          bravery: 5,
+          composure: 6,
+          warmth: 3,
+          restraint: 6,
+          candor: 4,
+          pride: 5,
+        },
         alcoholTolerance: { beer: 0.7, wine: 0.95, liquor: 0.7, mead: 0.75 },
         pressureMods: {
           baselineOffset: {
@@ -2432,6 +2668,19 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
         attractedToGirls: false,
         ovulationCycleLength: 28,
         hormoneSwing: { estrogen: 1.05, testosterone: 0.9, progesterone: 1.0 },
+        /** Near-baseline Fang — slight dry tilt. */
+        cycleFluidTraits: {
+          leukorrheaMult: 0.95,
+          menstrualFlowMult: 1.0,
+          sleepPoolMult: 1.0,
+          ambientSlickBias: -0.01,
+        },
+        /** Near-baseline erotic fluids. */
+        eroticFluidTraits: {
+          arousalSecretionMult: 1.0,
+          ejaculateVolumeMult: 1.0,
+          bladderFillMult: 1.0,
+        },
       },
       dynamic: {
         lust: 30,
@@ -2441,7 +2690,280 @@ export const DETAILED_PLACEHOLDER_CHARACTERS: DetailedUnit[] = [
     },
     equipment: COMBAT_CAST_INVENTORIES.unit_blackfang_shaman_f.equipment,
   }),
+
+  // Cold / methodical cruel ♂ mercenary — combat-lewd cruel-style tester.
+  createDetailedUnit({
+    id: 'unit_merc_cold',
+    name: 'Cold Mercenary',
+    sex: 'M',
+    age: 29,
+    height: 70,
+    weight: 172,
+    description:
+      'A hired blade who works without heat. Methodical, cruel when it pays, never hurried.',
+    allegiance: 'enemy',
+    class: 'Mercenary',
+    level: 4,
+    position: { x: 8, y: 1 },
+    combatStats: {
+      base: {
+        luck: 10,
+        magic: 1,
+        skill: 12,
+        speed: 11,
+        health: 30,
+        reflex: 11,
+        agility: 10,
+        defense: 8,
+        movement: 5,
+        strength: 12,
+        resistance: 4,
+        staminaCap: 70,
+        constitution: 8,
+        /** Cold contractor — reads the field, little warmth. */
+        intelligence: 11,
+        wisdom: 10,
+        healthCurrent: 30,
+        staminaCurrent: 70,
+      },
+      weaponSkill: skillPatch({
+        '1hSword': 88,
+        unequipped: 50,
+        dagger: 45,
+        '1hAxe': 30,
+      }),
+      stanceSkill: stancePatch({
+        strikeHigh: 45,
+        strikeMid: 55,
+        strikeLow: 40,
+        coverHigh: 35,
+        coverMid: 50,
+        coverLow: 40,
+      }),
+      preferredCover: 'coverMid',
+      preferredStrike: 'strikeMid',
+      fightingStyleId: 'crafty',
+    },
+    socialStats: {
+      static: {
+        personality: 'Cold Contractor',
+        temperament: 'Melancholic-Choleric',
+        baselineHappiness: 42,
+        baselineStress: 38,
+        happinessGrowth: rate('slow'),
+        happinessDecay: rate('normal'),
+        stressGrowth: rate('slow'),
+        stressDecay: rate('slow'),
+        note: 'Enemy combat-lewd tester — methodical cruel lead; surprise-anal / deny without berserk noise.',
+        /** Cold contractor — steady, closed, almost no care. */
+        disposition: {
+          bravery: 7,
+          composure: 8,
+          warmth: 2,
+          restraint: 8,
+          candor: 3,
+          pride: 5,
+        },
+        alcoholTolerance: { beer: 1.1, wine: 1.0, liquor: 1.2, mead: 1.0 },
+        pressureMods: {
+          baselineOffset: {
+            stress: 4,
+            belonging: -10,
+            pride: 6,
+            agency: 10,
+            lust: 8,
+            shame: -4,
+          },
+        },
+      },
+      dynamic: {
+        mood: 'Detached',
+        happiness: 40,
+        stress: 34,
+        energy: 72,
+        belonging: 18,
+        agency: 64,
+        pride: 55,
+        shame: 6,
+        BAC: 0,
+        peakBAC: 0,
+        unabsorbedEthanolG: 0,
+        hoursSinceLastDrink: 0,
+        intoxicationStage: 'Sober',
+        alcoholFatigue: 0,
+        hangoverSeverity: 0,
+      },
+    },
+    lewdStats: {
+      static: {
+        allure: 4,
+        libido: 5,
+        charisma: 3,
+        submissive: false,
+        painTolerance: 7,
+        painAppetite: 5,
+        whitefeather: false,
+        attractedToBoys: false,
+        attractedToGirls: true,
+      },
+      dynamic: {
+        lust: 28,
+      },
+      itemizedLewd: MERC_COLD_ITEMIZED_LEWD,
+    },
+    equipment: COMBAT_CAST_INVENTORIES.unit_merc_cold.equipment,
+  }),
+
+  // Teasing deny-sadist ♀ mercenary — combat-lewd deny-style tester.
+  createDetailedUnit({
+    id: 'unit_merc_deny',
+    name: 'Deny Mercenary',
+    sex: 'F',
+    age: 26,
+    height: 66,
+    weight: 138,
+    description:
+      'A free-company swordswoman who toys with denial. Teases hard, finishes late — if at all.',
+    allegiance: 'enemy',
+    class: 'Mercenary',
+    level: 3,
+    position: { x: 8, y: 2 },
+    combatStats: {
+      base: {
+        luck: 12,
+        magic: 2,
+        skill: 13,
+        speed: 14,
+        health: 24,
+        reflex: 13,
+        agility: 13,
+        defense: 5,
+        movement: 5,
+        strength: 8,
+        resistance: 6,
+        staminaCap: 62,
+        constitution: 5,
+        /** Light frame; sharp timing over bulk. */
+        intelligence: 10,
+        wisdom: 9,
+        healthCurrent: 24,
+        staminaCurrent: 62,
+      },
+      weaponSkill: skillPatch({
+        '1hSword': 90,
+        unequipped: 48,
+        dagger: 50,
+      }),
+      stanceSkill: stancePatch({
+        strikeHigh: 50,
+        strikeMid: 55,
+        strikeLow: 45,
+        coverHigh: 30,
+        coverMid: 45,
+        coverLow: 35,
+      }),
+      preferredCover: 'coverMid',
+      preferredStrike: 'strikeMid',
+      fightingStyleId: 'crafty',
+    },
+    socialStats: {
+      static: {
+        personality: 'Teasing Blade',
+        temperament: 'Choleric-Sanguine',
+        baselineHappiness: 58,
+        baselineStress: 32,
+        happinessGrowth: rate('moderately fast'),
+        happinessDecay: rate('normal'),
+        stressGrowth: rate('normal'),
+        stressDecay: rate('moderately fast'),
+        note: 'Enemy combat-lewd tester — deny / clitAvoid sadist; ♀ mean lead for style weighting.',
+        /** Tease holds herself; cruelty is low warmth plus high restraint. */
+        disposition: {
+          bravery: 6,
+          composure: 7,
+          warmth: 2,
+          restraint: 8,
+          candor: 4,
+          pride: 7,
+        },
+        alcoholTolerance: { beer: 0.9, wine: 1.1, liquor: 1.0, mead: 1.0 },
+        pressureMods: {
+          baselineOffset: {
+            stress: 2,
+            belonging: -4,
+            pride: 10,
+            agency: 12,
+            lust: 12,
+            shame: -8,
+          },
+        },
+      },
+      dynamic: {
+        mood: 'Playful',
+        happiness: 56,
+        stress: 28,
+        energy: 74,
+        belonging: 30,
+        agency: 68,
+        pride: 62,
+        shame: 4,
+        BAC: 0,
+        peakBAC: 0,
+        unabsorbedEthanolG: 0,
+        hoursSinceLastDrink: 0,
+        intoxicationStage: 'Sober',
+        alcoholFatigue: 0,
+        hangoverSeverity: 0,
+      },
+    },
+    lewdStats: {
+      static: {
+        allure: 6,
+        libido: 7,
+        charisma: 5,
+        submissive: false,
+        painTolerance: 5,
+        painAppetite: 6,
+        whitefeather: false,
+        attractedToBoys: true,
+        attractedToGirls: true,
+        ovulationCycleLength: 27,
+        /** Teasing heat — elevated E+T, softer P (control vs slick irony). */
+        hormoneSwing: { estrogen: 1.1, testosterone: 1.15, progesterone: 0.92 },
+        /** Deny-sadist irony — runs wet while denying others; sleep-pools. */
+        cycleFluidTraits: {
+          leukorrheaMult: 1.32,
+          menstrualFlowMult: 1.05,
+          sleepPoolMult: 1.2,
+          ambientSlickBias: 0.07,
+        },
+        /** Irony — heavy arousal slick; mid-high Skene; fast bladder re-arm. */
+        eroticFluidTraits: {
+          arousalSecretionMult: 1.28,
+          ejaculateVolumeMult: 1.15,
+          bladderFillMult: 1.22,
+        },
+      },
+      dynamic: {
+        lust: 36,
+        /** ~day 14 — fertile window (tease at peak damp). */
+        ovulationCycleCurrent: 14 * 24,
+      },
+      itemizedLewd: MERC_DENY_ITEMIZED_LEWD,
+    },
+    equipment: COMBAT_CAST_INVENTORIES.unit_merc_deny.equipment,
+  }),
 ];
+
+for (const unit of DETAILED_PLACEHOLDER_CHARACTERS) {
+  const cast = CAST_TRADE[unit.id];
+  if (!cast) continue;
+  unit.tradeSkills = {
+    cooking: { craft: cast.cooking.craft, recipes: [...cast.cooking.recipes] },
+    fireStarting: { craft: cast.fireStarting.craft },
+    ...unit.tradeSkills,
+  };
+}
 
 export function getDetailedCharacter(id: string): DetailedUnit | undefined {
   return DETAILED_PLACEHOLDER_CHARACTERS.find((u) => u.id === id);

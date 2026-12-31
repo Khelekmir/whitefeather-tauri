@@ -292,6 +292,36 @@ export const BLACKFANG_SHAMAN_F_ITEMIZED_LEWD: ItemizedLewd = applyPatches('F', 
   buttockMain: { preference: 5, prefIntensity: 3, maxIntensity: 6 },
 });
 
+/** Cold Mercenary — controlled; little tenderness, mid-high genital intensity. */
+export const MERC_COLD_ITEMIZED_LEWD: ItemizedLewd = applyPatches('M', {
+  lips: { preference: 3, prefIntensity: 2, maxIntensity: 5 },
+  neckSide: { preference: 4, prefIntensity: 3, maxIntensity: 6 },
+  handPalm: { preference: 5, prefIntensity: 3, maxIntensity: 6 },
+  breast: { preference: 5, prefIntensity: 3, maxIntensity: 6 },
+  thighInner: { preference: 6, prefIntensity: 4, maxIntensity: 7 },
+  penisHead: { preference: 7, prefIntensity: 4, maxIntensity: 7 },
+  penisShaft: { preference: 7, prefIntensity: 4, maxIntensity: 7 },
+  testicles: { preference: 4, prefIntensity: 3, maxIntensity: 6 },
+  anus: { preference: 3, prefIntensity: 3, maxIntensity: 5, sensitivity: 0.95 },
+  buttockMain: { preference: 5, prefIntensity: 3, maxIntensity: 6 },
+});
+
+/** Deny Mercenary — teasing register; likes being denied as much as denying. */
+export const MERC_DENY_ITEMIZED_LEWD: ItemizedLewd = applyPatches('F', {
+  lips: { preference: 6, prefIntensity: 3, maxIntensity: 6 },
+  neckSide: { preference: 6, prefIntensity: 3, maxIntensity: 6 },
+  handPalm: { preference: 6, prefIntensity: 3, maxIntensity: 6 },
+  breast: { preference: 7, prefIntensity: 4, maxIntensity: 7 },
+  nipple: { preference: 7, prefIntensity: 4, maxIntensity: 7 },
+  thighInner: { preference: 7, prefIntensity: 4, maxIntensity: 7 },
+  clitoris: { preference: 8, prefIntensity: 5, maxIntensity: 8, sensitivity: 1.1 },
+  labiaMinora: { preference: 7, prefIntensity: 4, maxIntensity: 7 },
+  vaginaShallow: { preference: 7, prefIntensity: 4, maxIntensity: 7 },
+  vaginaDeep: { preference: 5, prefIntensity: 3, maxIntensity: 6 },
+  anus: { preference: 3, prefIntensity: 2, maxIntensity: 5, sensitivity: 0.9 },
+  buttockMain: { preference: 6, prefIntensity: 4, maxIntensity: 7 },
+});
+
 export const CAST_ITEMIZED_LEWD: Record<string, ItemizedLewd> = {
   unit_amberyl: AMBERYL_ITEMIZED_LEWD,
   unit_sain: SAIN_ITEMIZED_LEWD,
@@ -309,6 +339,8 @@ export const CAST_ITEMIZED_LEWD: Record<string, ItemizedLewd> = {
   unit_lucy: LUCY_ITEMIZED_LEWD,
   unit_blackfang_shaman_m: BLACKFANG_SHAMAN_M_ITEMIZED_LEWD,
   unit_blackfang_shaman_f: BLACKFANG_SHAMAN_F_ITEMIZED_LEWD,
+  unit_merc_cold: MERC_COLD_ITEMIZED_LEWD,
+  unit_merc_deny: MERC_DENY_ITEMIZED_LEWD,
 };
 
 export function itemizedLewdForCastId(id: string): ItemizedLewd | undefined {

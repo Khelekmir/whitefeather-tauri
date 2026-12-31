@@ -7,6 +7,7 @@ import type {
   SpermEntrySite,
   Unit as DetailedUnit,
 } from '../../types/characters';
+import { getDetailedCharacter } from '../../data/detailedPlaceholderCharacters';
 import { bodilyStateFromHormones } from './cycleBodilyState';
 import type { FluidDischargeEvent } from './fluidDischarge';
 import {
@@ -20,6 +21,20 @@ let idSeq = 0;
 function nextId(prefix: string): string {
   idSeq += 1;
   return `${prefix}_${idSeq}_${Date.now().toString(36)}`;
+}
+
+/** Non-cast depositors collapse to this id on cohorts / cloth traces / harvest. */
+export const GENERIC_UNTRACKED_FROM_ID = 'generic_untracked';
+
+/**
+ * Cast keeps real unit ids; unknown / empty / NPC stubs → generic_untracked.
+ */
+export function normalizeSpermFromId(
+  fromId: string | null | undefined
+): string {
+  if (!fromId) return GENERIC_UNTRACKED_FROM_ID;
+  if (fromId === GENERIC_UNTRACKED_FROM_ID) return fromId;
+  return getDetailedCharacter(fromId) ? fromId : GENERIC_UNTRACKED_FROM_ID;
 }
 
 export const CONCEPTION_TUNING = {
@@ -150,7 +165,7 @@ export function createSpermCohort(
   const T = CONCEPTION_TUNING;
   return {
     id: nextId('sperm'),
-    fromId,
+    fromId: normalizeSpermFromId(fromId),
     entrySite,
     volume: Math.max(0.05, volume * T.entryVolumeMult[entrySite]),
     motilityHoursLeft: T.spermMotilityHours[entrySite],
@@ -158,14 +173,18 @@ export function createSpermCohort(
   };
 }
 
-function advanceOneCohort(c: SpermCohort, hours: number): SpermCohort | SpermCohort[] | null {
+function advanceOneCohort(
+  c: SpermCohort,
+  hours: number,
+  opts?: { analPlugged?: boolean }
+): SpermCohort | SpermCohort[] | null {
   if (!(hours > 0)) return c;
   const T = CONCEPTION_TUNING;
   let motilityHoursLeft = c.motilityHoursLeft - hours;
   if (motilityHoursLeft <= 0) return null;
 
-  // Anal leak path → perineum splash entry
-  if (c.entrySite === 'anus') {
+  // Anal leak path → perineum splash entry (durable plug stopper blocks).
+  if (c.entrySite === 'anus' && !opts?.analPlugged) {
     const leakChance = 1 - Math.exp(-T.analLeakPerHour * hours);
     if (Math.random() < leakChance) {
       const leaked: SpermCohort = {
@@ -199,12 +218,13 @@ function advanceOneCohort(c: SpermCohort, hours: number): SpermCohort | SpermCoh
 
 export function advanceSpermCohorts(
   cohorts: SpermCohort[] | undefined,
-  hours: number
+  hours: number,
+  opts?: { analPlugged?: boolean }
 ): SpermCohort[] {
   if (!cohorts?.length || !(hours > 0)) return cohorts ?? [];
   const next: SpermCohort[] = [];
   for (const c of cohorts) {
-    const r = advanceOneCohort(c, hours);
+    const r = advanceOneCohort(c, hours, opts);
     if (!r) continue;
     if (Array.isArray(r)) next.push(...r);
     else next.push(r);
@@ -385,7 +405,9 @@ export function advanceReproduction(
   ovum = advanceOvum(ovum, hours);
   if (beforeViability != null && beforeViability > 0 && !ovum) ovumExpired = true;
 
-  let cohorts = advanceSpermCohorts(dyn.spermCohorts, hours);
+  let cohorts = advanceSpermCohorts(dyn.spermCohorts, hours, {
+    analPlugged: !!dyn.analPlug,
+  });
 
   let conceived = false;
   let conceptionNote: string | null = null;
@@ -449,6 +471,8 @@ export function applySemenDischargesToReproduction(
   for (const d of discharges) {
     if (d.kind !== 'semen' && d.kind !== 'preEjaculate') continue;
     if (d.fromSex !== 'M') continue;
+    // Phase F: swallowed oral volume is consumed counters, not tract cohorts.
+    if (d.swallowed) continue;
     const site = d.site ?? inferred;
     cohorts.push(createSpermCohort(d.fromId, site, d.volume));
   }

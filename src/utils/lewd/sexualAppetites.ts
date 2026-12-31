@@ -15,6 +15,7 @@ import type {
   CombatLewdPendingIntent,
   CombatLewdPenetrateModeId,
 } from '../../data/combat/combatLewdActions';
+import { combatApproachStyle } from '../../data/combat/combatLewdApproaches';
 import { sexualAppetitesForCastId } from '../../data/lewd/castSexualAppetites';
 
 export function finishSiteToAppetiteId(
@@ -228,9 +229,94 @@ export function aggressorIntentToAppetiteId(
       }
       if (a === 'mammaryIntercourse') return 'mammary';
       if (a === 'intercrural') return 'intercrural';
+      if (a === 'tribadism') return 'monsPlay';
       if (a === 'forcedHandjob') return 'manual';
       if (a === 'biteShoulderSoft') return 'impact';
       // pinWrist / foot tease: no dedicated appetite — leave unscaled.
+      return null;
+    }
+    case 'approach': {
+      const style = combatApproachStyle(intent.styleId);
+      const id = intent.styleId;
+      const tags = style?.tags ?? [];
+      if (tags.includes('digitalA') || tags.includes('surpriseAnal')) {
+        return 'digitalAnal';
+      }
+      if (
+        tags.includes('digitalV') ||
+        style?.penetrateMode === 'digitalVaginal'
+      ) {
+        return 'digitalVaginal';
+      }
+      if (tags.includes('intercrural') || style?.primaryFamily === 'intercrural') {
+        return 'intercrural';
+      }
+      if (
+        style?.primaryFamily === 'tribadism' ||
+        tags.includes('tribadism') ||
+        id.startsWith('triba_')
+      ) {
+        return 'monsPlay';
+      }
+      if (
+        style?.primaryFamily === 'touchBundle' ||
+        id.startsWith('press_')
+      ) {
+        if (tags.includes('kiss') || style?.touchActionId === 'kissLips') {
+          return 'kiss';
+        }
+        if (tags.includes('breastTease')) return 'breastPlay';
+        return 'monsPlay';
+      }
+      if (
+        style?.penetrateMode === 'sheathe' ||
+        id.startsWith('sheathe_')
+      ) {
+        return style?.tags.includes('rearOnly') ? 'anal' : 'sheathe';
+      }
+      if (
+        style?.primaryFamily === 'sixtyNine' ||
+        id.startsWith('sn_')
+      ) {
+        // Aggressor is giving oral; pair sex picks the give appetite.
+        if (victimSex === 'F') return 'cunnilingusGive';
+        if (victimSex === 'M') return 'fellatioGive';
+        return 'cunnilingusGive';
+      }
+      if (
+        style?.primaryFamily === 'oralGive' ||
+        id.startsWith('cunni_') ||
+        id.startsWith('ff_cunni_') ||
+        id.startsWith('hk_oral_') ||
+        id.startsWith('prone_oral_')
+      ) {
+        return 'cunnilingusGive';
+      }
+      if (
+        style?.primaryFamily === 'oralTake' ||
+        id.startsWith('forceoral_') ||
+        id.startsWith('facemount_')
+      ) {
+        return aggressorSex === 'F' ? 'cunnilingusReceive' : 'fellatioReceive';
+      }
+      if (
+        style?.penetrateMode === 'anal' ||
+        id.includes('anal') ||
+        id.includes('rim') ||
+        id.includes('dryish')
+      ) {
+        return 'anal';
+      }
+      if (
+        style?.primaryFamily === 'penetrate' ||
+        id.startsWith('miss_') ||
+        id.startsWith('hk_rear_') ||
+        id.startsWith('prone_press_') ||
+        id.startsWith('prone_body_')
+      ) {
+        // digital* / anal already returned above when tagged or mode-matched
+        return id.includes('anal') ? 'anal' : 'vaginal';
+      }
       return null;
     }
     case 'prep':
@@ -287,8 +373,93 @@ export function victimIntentToAppetiteId(
       }
       if (a === 'mammaryIntercourse') return 'mammary';
       if (a === 'intercrural') return 'intercrural';
+      if (a === 'tribadism') return 'monsPlay';
       if (a === 'forcedHandjob') return 'manual';
       if (a === 'biteShoulderSoft') return 'impact';
+      return null;
+    }
+    case 'approach': {
+      const style = combatApproachStyle(intent.styleId);
+      const id = intent.styleId;
+      const tags = style?.tags ?? [];
+      if (tags.includes('digitalA') || tags.includes('surpriseAnal')) {
+        return 'digitalAnal';
+      }
+      if (
+        tags.includes('digitalV') ||
+        style?.penetrateMode === 'digitalVaginal'
+      ) {
+        return 'digitalVaginal';
+      }
+      if (tags.includes('intercrural') || style?.primaryFamily === 'intercrural') {
+        return 'intercrural';
+      }
+      if (
+        style?.primaryFamily === 'tribadism' ||
+        tags.includes('tribadism') ||
+        id.startsWith('triba_')
+      ) {
+        return 'monsPlay';
+      }
+      if (
+        style?.primaryFamily === 'touchBundle' ||
+        id.startsWith('press_')
+      ) {
+        if (tags.includes('kiss') || style?.touchActionId === 'kissLips') {
+          return 'kiss';
+        }
+        if (tags.includes('breastTease')) return 'breastPlay';
+        return 'monsPlay';
+      }
+      if (
+        style?.penetrateMode === 'sheathe' ||
+        id.startsWith('sheathe_')
+      ) {
+        // Male victim being mounted — sheathe appetite; anal tag → anal.
+        return style?.tags.includes('rearOnly') ? 'anal' : 'sheathe';
+      }
+      if (
+        style?.primaryFamily === 'sixtyNine' ||
+        id.startsWith('sn_')
+      ) {
+        // Victim receives oral from aggressor.
+        if (victimSex === 'F') return 'cunnilingusReceive';
+        if (victimSex === 'M') return 'fellatioReceive';
+        return 'cunnilingusReceive';
+      }
+      if (
+        style?.primaryFamily === 'oralGive' ||
+        id.startsWith('cunni_') ||
+        id.startsWith('ff_cunni_') ||
+        id.startsWith('hk_oral_') ||
+        id.startsWith('prone_oral_')
+      ) {
+        return 'cunnilingusReceive';
+      }
+      if (
+        style?.primaryFamily === 'oralTake' ||
+        id.startsWith('forceoral_') ||
+        id.startsWith('facemount_')
+      ) {
+        return aggressorSex === 'F' ? 'cunnilingusGive' : 'fellatioGive';
+      }
+      if (
+        style?.penetrateMode === 'anal' ||
+        id.includes('anal') ||
+        id.includes('rim') ||
+        id.includes('dryish')
+      ) {
+        return 'anal';
+      }
+      if (
+        style?.primaryFamily === 'penetrate' ||
+        id.startsWith('miss_') ||
+        id.startsWith('hk_rear_') ||
+        id.startsWith('prone_press_') ||
+        id.startsWith('prone_body_')
+      ) {
+        return id.includes('anal') ? 'anal' : 'vaginal';
+      }
       return null;
     }
     case 'prep':

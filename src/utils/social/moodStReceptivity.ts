@@ -36,6 +36,7 @@ export const ST_AXIS_TO_RECEPTIVITY_CHANNEL: Record<
   hurt: 'friction',
   suspicion: 'friction',
   guilt: 'friction',
+  threat: 'friction',
 };
 
 /** Thin affect overlay knobs (class table still carries personality). */

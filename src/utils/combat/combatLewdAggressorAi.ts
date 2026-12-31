@@ -9,6 +9,7 @@ import {
   COMBAT_LEWD_TOUCH_ACTIONS,
   STRIP_EXTENT_INFO,
   stripCostSeconds,
+  touchActionAllowedForIntent,
   type CombatLewdPendingIntent,
   type CombatLewdPenetrateModeId,
   type CombatLewdTouchTool,
@@ -59,6 +60,18 @@ import {
   aggressorCanOfferSelfFinish,
   buildSelfFinishIntent,
 } from './combatLewdSelfFinish';
+import {
+  aggressorStanceInfo,
+  penetrateModesAllowedByStance,
+  pickNpcFemaleStanceShift,
+  shiftStanceCostSeconds,
+  stanceAllows,
+} from '../../data/combat/combatLewdAggressorStances';
+import { buildNpcApproachWeightedIntents } from './combatLewdApproachNpcWeights';
+import {
+  intercruralTouchBlockedByPresentation,
+  penetrateModeBlockedByPresentation,
+} from './combatLewdBodyPresentation';
 
 export interface NpcAggressorPickCandidateExplain {
   label: string;
@@ -111,6 +124,8 @@ function intentDebugKey(intent: CombatLewdPendingIntent): string {
       return `strip:${intent.slot}:${intent.extent}`;
     case 'touch':
       return `touch:${intent.actionId}`;
+    case 'approach':
+      return `approach:${intent.styleId}`;
     case 'hit':
       return `hit:${intent.hitKind}:${intent.target}`;
     case 'finish':
@@ -121,8 +136,14 @@ function intentDebugKey(intent: CombatLewdPendingIntent): string {
       return 'selfFinish';
     case 'shift':
       return `shift:${intent.toIntent}`;
+    case 'shiftStance':
+      return `shiftStance:${intent.toStance}`;
     case 'freePenis':
       return 'freePenis';
+    default: {
+      const _exhaustive: never = intent;
+      return `unknown:${(_exhaustive as CombatLewdPendingIntent).family}`;
+    }
   }
 }
 
@@ -135,6 +156,12 @@ const NPC_AGGRESSOR_TOUCH_IDS: readonly string[] = [
   'rubMons',
   'squeezeButtock',
   'gripThroatSoft',
+] as const;
+
+/** Penis frotting — posture-gated via touchActionAllowedForIntent. */
+const NPC_AGGRESSOR_PENIS_TOUCH_IDS: readonly string[] = [
+  'intercrural',
+  'mammaryIntercourse',
 ] as const;
 
 /** Impact fillers — slap/scratch-focused; punch/kick stay rare via low base weight. */
@@ -319,12 +346,24 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
   const needStrip = orificeStillBlocked
     ? needStripAll.filter((r) => r.reason === 'orifice')
     : needStripAll;
+  // Clear stale dry-friction flag once the orifice is ready again.
+  let prefersLubricateOrifice = input.session.aggressorPrefersLubricateOrifice;
+  if (
+    prefersLubricateOrifice &&
+    isOrificeLubeReady(input.victim.unit, prefersLubricateOrifice)
+  ) {
+    prefersLubricateOrifice = null;
+  }
   const focusOrificeDry = !!(
     focusOrifice && !isOrificeLubeReady(input.victim.unit, focusOrifice)
   );
+  const dryFrictionRevert = !!(
+    prefersLubricateOrifice &&
+    !isOrificeLubeReady(input.victim.unit, prefersLubricateOrifice)
+  );
   const escalationPhase = resolveNpcAggressorEscalationPhase({
     orificeBlocked: orificeStillBlocked,
-    focusOrificeDry,
+    focusOrificeDry: focusOrificeDry || dryFrictionRevert,
     finishGateOpen: finishGateOpen || selfFinishGateOpen,
   });
   const esc = t.npcEscalation;
@@ -333,11 +372,24 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
     if (seenStrip.has(row.itemId)) continue;
     const item = input.victim.itemsById[row.itemId];
     if (!item) continue;
-    const allowed = listAllowedStripExtents(input.victim, item, row.slot);
+    const stripOpts = {
+      bodyPresentation: input.session.bodyPresentation,
+    };
+    const allowed = listAllowedStripExtents(
+      input.victim,
+      item,
+      row.slot,
+      stripOpts
+    );
     // Under layer still gated by outer, or soft extents already applied — skip.
     if (allowed.length === 0) continue;
 
-    const extent = preferredAllowedStripExtent(input.victim, item, row.slot);
+    const extent = preferredAllowedStripExtent(
+      input.victim,
+      item,
+      row.slot,
+      stripOpts
+    );
     if (!extent) continue;
     const also =
       row.slot === 'shirt' || row.slot === 'leg'
@@ -345,7 +397,8 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
             input.victim,
             row.slot,
             item,
-            extent
+            extent,
+            stripOpts
           )
         : null;
     // Peel stack faster: when stripping for access, take the paired under layer
@@ -393,9 +446,22 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
       if (!itemId || seenStrip.has(itemId)) continue;
       const item = input.victim.itemsById[itemId];
       if (!item) continue;
-      const allowed = listAllowedStripExtents(input.victim, item, slot);
+      const stripOpts = {
+        bodyPresentation: input.session.bodyPresentation,
+      };
+      const allowed = listAllowedStripExtents(
+        input.victim,
+        item,
+        slot,
+        stripOpts
+      );
       if (allowed.length === 0) continue;
-      const extent = preferredAllowedStripExtent(input.victim, item, slot);
+      const extent = preferredAllowedStripExtent(
+        input.victim,
+        item,
+        slot,
+        stripOpts
+      );
       if (!extent) continue;
       seenStrip.add(itemId);
       const itemLabel = item.name ?? formatEquipmentSlotLabel(slot);
@@ -415,20 +481,33 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
     }
   }
 
-  // Prep when focus orifice dry.
-  if (focusOrifice && !isOrificeLubeReady(input.victim.unit, focusOrifice)) {
+  // Prep when focus orifice dry, or after ♂ dry-friction discomfort revert.
+  const prepOrifice: CombatLewdPrepOrifice | null =
+    dryFrictionRevert && prefersLubricateOrifice
+      ? prefersLubricateOrifice
+      : focusOrifice && !isOrificeLubeReady(input.victim.unit, focusOrifice)
+        ? focusOrifice
+        : null;
+  if (prepOrifice) {
     const preps = listCombatLewdPrepOptions({
       victim: input.victim,
       aggressor: input.aggressor,
-      focusOrifice,
+      focusOrifice: prepOrifice,
     });
     for (const prep of preps) {
+      if (
+        prep.prepKind === 'lick' &&
+        !stanceAllows(input.session.aggressorStance, 'prepOral')
+      ) {
+        continue;
+      }
       let w = profile.prep * t.npcAggressorPrepWhenDryMult;
+      if (dryFrictionRevert) w *= t.npcAggressorPrepAfterDryFrictionMult;
       if (prep.prepKind === 'anointOil' && findAnointingOilItemId(input.aggressor)) {
         w *= 1.25;
       }
       if (prep.prepKind === 'lick') w *= 1.1;
-      if (prep.prepKind === 'smearAnus' && focusOrifice === 'anus') w *= 1.35;
+      if (prep.prepKind === 'smearAnus' && prepOrifice === 'anus') w *= 1.35;
       weighted.push({ intent: prep, w });
     }
   }
@@ -466,8 +545,27 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
       continue;
     }
     if (mode.id === 'sheathe' && input.victim.unit.sex !== 'M') continue;
+    if (
+      !penetrateModesAllowedByStance(
+        input.session.aggressorStance,
+        mode.id
+      )
+    ) {
+      continue;
+    }
     // Do not attempt genital penetrate through remaining clothing layers.
     if (!canCommitPenetrateMode(input.victim, mode.id)) continue;
+    // Face-up shaft / oral need thighs open; HK shaft needs dual open;
+    // digital still reaches when clamped. Shallow HK → Approach.
+    if (
+      penetrateModeBlockedByPresentation(
+        input.session.aggressorStance,
+        mode.id,
+        input.session.bodyPresentation
+      )
+    ) {
+      continue;
+    }
     // Hold penis-insert until Free penis has run (or crotch already bare).
     if (
       aggressorSex === 'M' &&
@@ -483,6 +581,15 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
       const cruel =
         rng() < profile.cruelDry * t.npcAggressorCruelDrySkipChance;
       w *= cruel ? 0.85 : t.npcAggressorDryPenetrateMult;
+      // After uncomfortable dry friction, nearly refuse another dry penis insert
+      // unless cruel/berserk still pushes through the soft cruel roll above.
+      if (
+        dryFrictionRevert &&
+        penetrateNeedsAggressorPenis(mode.id) &&
+        !cruel
+      ) {
+        w *= t.npcAggressorDryPenetrateAfterFrictionMult;
+      }
     }
     if (continuityMode && mode.id === continuityMode) {
       w *= esc.preferModeContinuityMult;
@@ -506,19 +613,65 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
     });
   }
 
+  // Named approach styles for current stance (cloth / penis gated inside).
+  if (input.session.aggressorStance) {
+    const approachRows = buildNpcApproachWeightedIntents({
+      stanceId: input.session.aggressorStance,
+      aggressor: input.aggressor,
+      victim: input.victim,
+      bodyPresentation: input.session.bodyPresentation,
+      aggressorGenitalExposed: input.session.aggressorGenitalExposed,
+      profile: {
+        vaginal: profile.vaginal,
+        anal: profile.anal,
+        oral: profile.oral,
+        digital: profile.digital,
+        touch: profile.touch,
+        cruelDry: profile.cruelDry,
+      },
+      aggressorBerserk: input.aggressorBerserk,
+      recentStyleIds: input.session.npcRecentApproachStyleIds,
+      lastApproachStyleId: input.session.npcLastApproachStyleId,
+    });
+    for (const row of approachRows) {
+      weighted.push({ w: row.w, intent: row.intent });
+    }
+  }
+
   // Soft touch menu — appetites scale each row below.
   const touchById = new Map(
     COMBAT_LEWD_TOUCH_ACTIONS.map((row) => [row.id, row])
   );
-  for (const actionId of NPC_AGGRESSOR_TOUCH_IDS) {
+  const touchIds =
+    aggressorSex === 'M'
+      ? [...NPC_AGGRESSOR_TOUCH_IDS, ...NPC_AGGRESSOR_PENIS_TOUCH_IDS]
+      : [...NPC_AGGRESSOR_TOUCH_IDS];
+  for (const actionId of touchIds) {
     const info = touchById.get(actionId);
     if (!info) continue;
+    if (!touchActionAllowedForIntent(info, input.session.intent)) continue;
+    if (
+      actionId === 'intercrural' &&
+      intercruralTouchBlockedByPresentation(
+        input.session.intent,
+        input.session.bodyPresentation
+      )
+    ) {
+      continue;
+    }
     const dur = Math.max(
       t.durationMinSeconds,
       Math.min(t.defaultTouchDuration, info.baseCostSeconds)
     );
+    // Intercrural competes with penetrate as a thigh-frot alternative.
+    const touchW =
+      actionId === 'intercrural'
+        ? profile.touch * 0.72
+        : actionId === 'mammaryIntercourse'
+          ? profile.touch * 0.55
+          : profile.touch * 0.5;
     weighted.push({
-      w: profile.touch * 0.5,
+      w: touchW,
       intent: {
         family: 'touch',
         tool: info.tool as CombatLewdTouchTool,
@@ -614,11 +767,61 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
     });
   }
 
+  // ♀ aggressor: Shift stance by motive (berserk → own pleasure; else victim).
+  if (aggressorSex === 'F' && input.session.aggressorStance) {
+    const toStance = pickNpcFemaleStanceShift({
+      victimIntent: input.session.intent,
+      victimSex,
+      current: input.session.aggressorStance,
+      berserk: !!input.aggressorBerserk,
+      rng,
+    });
+    if (toStance && toStance !== input.session.aggressorStance) {
+      const from = input.session.aggressorStance;
+      const info = aggressorStanceInfo(toStance);
+      // Strong bias while still on body-press transit; lighter otherwise.
+      const transit = from === 'supineBodyPress';
+      weighted.push({
+        w: transit ? 2.4 : 0.85,
+        intent: {
+          family: 'shiftStance',
+          fromStance: from,
+          toStance,
+          toLabel: info.label,
+          label: `Shift stance → ${info.label}`,
+          costSeconds: shiftStanceCostSeconds(from, toStance),
+        },
+      });
+    }
+  }
+
   // Ideal-encounter asDominant appetites scale NPC aggressor act weights.
   // Track appetite metadata for Lab explain (finish already scaled).
   const explained: WeightedExplained[] = weighted.map((row) => {
     if (row.intent.family === 'finish') {
       const appetiteId = finishSiteToAppetiteId(row.intent.site);
+      const desire = appetiteScore(
+        input.aggressor.unit,
+        'asDominant',
+        appetiteId
+      );
+      return {
+        ...row,
+        appetiteId,
+        desire,
+        appetiteMult: mapDesireToWeight(desire),
+      };
+    }
+    // Approach weights already include appetite × tags × novelty.
+    if (row.intent.family === 'approach') {
+      const appetiteId = aggressorIntentToAppetiteId(
+        row.intent,
+        aggressorSex,
+        victimSex
+      );
+      if (!appetiteId) {
+        return { ...row, appetiteId: null, desire: null, appetiteMult: null };
+      }
       const desire = appetiteScore(
         input.aggressor.unit,
         'asDominant',
@@ -674,6 +877,7 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
   // Anger eases Hit-phase suppression (angry aggressors still strike while stripping).
   const angerEaseHitPhase = (phaseHitMult: number) =>
     phaseHitMult + anger01 * (1 - phaseHitMult);
+  const approachEsc = t.npcApproach;
   for (const row of explained) {
     const f = row.intent.family;
     if (escalationPhase === 'strip') {
@@ -681,21 +885,25 @@ export function pickNpcAggressorCombatLewdActDetailed(input: {
       else if (f === 'hit') row.w *= angerEaseHitPhase(esc.stripPhaseHitMult);
       else if (f === 'prep') row.w *= esc.stripPhasePrepMult;
       else if (f === 'penetrate') row.w *= esc.stripPhasePenetrateMult;
+      else if (f === 'approach') row.w *= approachEsc.stripPhaseMult;
       else if (f === 'bringOver') row.w *= esc.stripPhaseSoftMult;
       else if (f === 'selfFinish') row.w *= esc.stripPhaseSoftMult;
     } else if (escalationPhase === 'prep') {
       if (f === 'touch') row.w *= esc.prepPhaseSoftMult;
       else if (f === 'hit') row.w *= angerEaseHitPhase(esc.prepPhaseHitMult);
       else if (f === 'penetrate') row.w *= esc.prepPhasePenetrateMult;
+      else if (f === 'approach') row.w *= approachEsc.prepPhaseMult;
       else if (f === 'bringOver') row.w *= esc.prepPhaseSoftMult;
       else if (f === 'selfFinish') row.w *= esc.prepPhaseSoftMult;
     } else if (escalationPhase === 'ready') {
       if (f === 'touch') row.w *= esc.readyPhaseSoftMult;
       else if (f === 'hit') row.w *= angerEaseHitPhase(esc.readyPhaseHitMult);
+      else if (f === 'approach') row.w *= approachEsc.readyPhaseMult;
     } else if (escalationPhase === 'finish') {
       if (f === 'touch') row.w *= esc.finishPhaseSoftMult;
       else if (f === 'hit') row.w *= angerEaseHitPhase(esc.finishPhaseHitMult);
       else if (f === 'penetrate') row.w *= esc.finishPhasePenetrateMult;
+      else if (f === 'approach') row.w *= approachEsc.finishPhaseMult;
       else if (f === 'prep') row.w *= esc.finishPhasePrepMult;
       else if (f === 'strip') row.w *= esc.finishPhaseStripMult;
       // bringOver / selfFinish stay competitive when their gates are open.

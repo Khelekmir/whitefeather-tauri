@@ -56,6 +56,24 @@ export const UNIT_EMOTIONS = [
     blurb: 'Ephemeral bodily desire weather (overworld → encounter handoff later)',
   },
   {
+    id: 'shock',
+    label: 'Shock',
+    crystallizeClass: 'primary',
+    blurb: 'Acute overwhelm from blows or near-death — sharper than standing fear',
+  },
+  {
+    id: 'triumph',
+    label: 'Triumph',
+    crystallizeClass: 'primary',
+    blurb: 'Victory heat / dominance high after landing hits or winning a struggle',
+  },
+  {
+    id: 'vulnerability',
+    label: 'Vulnerability',
+    crystallizeClass: 'primary',
+    blurb: 'Opened, exposed, or needing care — yield, strip, soft respond paths',
+  },
+  {
     id: 'embarrassment',
     label: 'Embarrassment',
     crystallizeClass: 'intensifier',
@@ -113,6 +131,18 @@ export const EMOTION_TELLS: Record<UnitEmotionId, { F: string; M: string }> = {
   arousal: {
     F: 'a flush of bodily want she has not banked yet',
     M: 'a flush of bodily want he has not banked yet',
+  },
+  shock: {
+    F: 'shock still ringing through her limbs',
+    M: 'shock still ringing through his limbs',
+  },
+  triumph: {
+    F: 'triumph hot behind her eyes',
+    M: 'triumph hot behind his eyes',
+  },
+  vulnerability: {
+    F: 'something soft and exposed still open in her',
+    M: 'something soft and exposed still open in him',
   },
   embarrassment: {
     F: 'color high in her cheeks from being seen',

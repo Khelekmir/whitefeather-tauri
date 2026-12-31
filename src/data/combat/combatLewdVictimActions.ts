@@ -6,6 +6,15 @@
 import type { BodyPartId, Sex } from '../../types/characters';
 import type { ForcedPostureIntent } from '../../utils/combat/forcePosture';
 import {
+  hkArmsSupporting,
+  hkKneesTogether,
+  type CombatLewdBodyPresentation,
+} from '../../utils/combat/combatLewdBodyPresentation';
+import {
+  stanceIsHkRearRelative,
+  type AggressorRelativeStanceId,
+} from './combatLewdAggressorStances';
+import {
   presentationFacingForIntent,
   SHIFT_POSE_BAND,
 } from './combatLewdActions';
@@ -237,10 +246,22 @@ export interface ListVictimAttackOptionsInput {
    * Unused until the flag exists on units.
    */
   closeCombat?: boolean;
+  /**
+   * HK presentation — elbows while arms still support; mule-kick while knees together.
+   * Omit / default zeros = hollow closed (both strikes available when rear-relative).
+   */
+  bodyPresentation?: CombatLewdBodyPresentation | null;
+  /**
+   * HK aggressor stance — mule-kick only while aggressor is behind
+   * (mounting / kneel-behind). Face-mount is in front.
+   */
+  aggressorStance?: AggressorRelativeStanceId | null;
 }
 
 /**
- * Relative-position attack menu. Hands & knees → none (aggressor kneeling behind).
+ * Relative-position attack menu.
+ * Hands & knees: elbows while still on her arms; mule-kick while knees together
+ * and the aggressor is behind.
  */
 export function listVictimAttackOptions(
   input: ListVictimAttackOptionsInput
@@ -252,10 +273,46 @@ export function listVictimAttackOptions(
     aggressorMount = 'laying',
     aggressorPenisExposed = false,
     closeCombat = false,
+    bodyPresentation = null,
+    aggressorStance = null,
   } = input;
 
   if (intent === 'handsKneesRear') {
-    return [];
+    const armsSupporting = hkArmsSupporting(bodyPresentation);
+    const kneesTogether = hkKneesTogether(bodyPresentation);
+    // Null stance → assume rear (seed default mounting); face-mount is front.
+    const aggressorBehind =
+      aggressorStance == null || stanceIsHkRearRelative(aggressorStance);
+
+    const out: VictimAttackInfo[] = [];
+    if (armsSupporting) {
+      out.push({
+        id: 'rearElbow',
+        label: 'Elbow',
+        blurb:
+          'Elbow back while still on her arms — high (toward face) or low (torso). Chest-down open unloads the arms and bars this.',
+        baseSuccess01: 0.34,
+        selectableTargets: ['elbowHigh', 'elbowLow'],
+        woundDamage: 0.04,
+        dealsWound: true,
+        faceDamage: 0.035,
+      });
+    }
+    if (kneesTogether && aggressorBehind) {
+      out.push({
+        id: 'muleKick',
+        label: 'Mule kick',
+        blurb:
+          'Kick backward into knees and below while knees are still together. Knees-wide open bars this.',
+        baseSuccess01: 0.34,
+        selectableTargets: [],
+        autoResolve: { kind: 'randomLowerLeg' },
+        woundDamage: 0.08,
+        dealsWound: true,
+        faceDamage: 0.03,
+      });
+    }
+    return out;
   }
 
   if (intent === 'standingPinRear') {

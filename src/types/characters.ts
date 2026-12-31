@@ -8,6 +8,7 @@ import {
   createEmptyEquipmentLoadout,
   type ArrowHeadStyle,
   type ArrowShaftGrade,
+  type ClothSpermTrace,
   type EquipmentLoadout,
   type EquipmentLoadoutPatch,
   type FluidSoilBag,
@@ -352,6 +353,47 @@ export interface CombatStats {
 // Social (unchanged structure; factories use sensible defaults)
 // ---------------------------------------------------------------------------
 
+/**
+ * Static disposition sheet. 0–10, 5 = ordinary.
+ * Who they are before a scene — not lived pressures or emotion weather.
+ * Systems may read these later; do not duplicate them as per-arena knobs.
+ */
+export interface CharacterDisposition {
+  /** Faces danger. Dampens fear, freeze, and yield. */
+  bravery: number;
+  /** Body and face under a spike. Tears, embarrassment, fear-incontinence. */
+  composure: number;
+  /** Care for other people. Mercy and comfort; low reads cold or cruel. */
+  warmth: number;
+  /** Delay before an impulse. Drink, lust chase, anger snap, holding back. */
+  restraint: number;
+  /** Plain speech. Low = scheming, reserved, or hard to read. */
+  candor: number;
+  /**
+   * Self-regard seed. Humiliation resistance and the pride-pressure anchor.
+   * Lived pride still drifts.
+   */
+  pride: number;
+}
+
+export const NEUTRAL_DISPOSITION: CharacterDisposition = {
+  bravery: 5,
+  composure: 5,
+  warmth: 5,
+  restraint: 5,
+  candor: 5,
+  pride: 5,
+};
+
+/**
+ * Rare class aversion, 0–1. Omit or 0 means none.
+ * Not orientation and not a disposition axis.
+ */
+export interface SocialAversions {
+  /** Shrinks affiliative approach toward men. attractedToBoys stays orientation. */
+  men?: number;
+}
+
 /** Mood-shift rates from character data (includes legacy CSV wording). */
 export type GrowthRate =
   | 'very slow'
@@ -380,6 +422,22 @@ export interface SocialStatic {
   stressGrowth: GrowthRate;
   stressDecay: GrowthRate;
   note: string | null;
+  /**
+   * Enduring disposition (0–10, 5 = ordinary).
+   * Bravery, composure, warmth, restraint, candor, pride.
+   */
+  disposition: CharacterDisposition;
+  /**
+   * Rare class aversion (0–1). Omit or 0 means none.
+   * Readers diminish affiliative approach and add closeness-scaled threat.
+   * Not a bond-gate term and not standing fear of the whole class.
+   */
+  socialAversions?: SocialAversions;
+  /**
+   * Enduring food taste. Omit and the cast table is used.
+   * Tags, not a per-scene favorite dish.
+   */
+  foodTaste?: import('../data/social/foodTaste').FoodTaste;
   alcoholTolerance: Record<string, number>;
   /**
    * Per-character modifiers on temperament pressure baselines/rates.
@@ -393,6 +451,22 @@ export interface SocialDynamic {
   /** Legacy / display wellbeing — prefer synthesizing from durable pressures. */
   happiness: number;
   stress: number;
+  /**
+   * How fed they are, 0–1. Omitted reads as a camp morning (~0.72).
+   * Pass Time lowers it. A hungry character eats from the party larder.
+   */
+  satiety01?: number;
+  /** Set when an empty larder leaves them hungry, so the pinch lands once. */
+  hungryNoted?: boolean;
+  /**
+   * Bowel load, 0–1. Omitted reads as a modest morning load (~0.35).
+   * Food solids raise it. A slow basal rise covers the hours between meals.
+   */
+  bowelFill01?: number;
+  /** Hours since they last emptied. Omitted reads as 8, so an old save is not "she just went." */
+  hoursSinceBowel?: number;
+  /** Set once when a hold crosses the note line, so the stress lands one time. */
+  bowelNoted?: boolean;
   /** Social/fatigue energy (0–100). Distinct from combat stamina, though combat can write into it. */
   energy: number;
   belonging: number;
@@ -659,15 +733,20 @@ export interface LewdStatic {
   intensityArousalGain?: number;
   /**
    * Per-character climax tip / fluid modifiers (optional).
-   * Example: Amberyl deep-anal climax → powerful squirting volume mult.
+   * Currently unused — hybrid B+C+A gates in orgasmIntensity drive wet/squirt.
+   * Slot kept for a possible Amberyl (or other) special re-implement later.
    */
   climaxTipMods?: {
-    /** Volume mult when tip channels include matching targets. */
+    /** @deprecated Volume hose — unused. */
     volumeMult?: number;
-    /** Target-part id substrings that activate volumeMult (e.g. 'rectumDeep', 'anus'). */
+    /** Target-part id substrings that activate these mods (e.g. 'rectumDeep', 'anus'). */
     tipTargetIncludes?: string[];
     /** Short Lab tag when mod fires. */
     label?: string;
+    /** @deprecated Random squirt chance — unused; hybrid gates replace this. */
+    squirtChance01?: number;
+    /** @deprecated Guaranteed squirt — unused; hybrid gates replace this. */
+    guaranteeSquirt?: boolean;
   };
   /**
    * Personal overworld discharge traits (leukorrhea / menses / sleep pool).
@@ -682,6 +761,19 @@ export interface LewdStatic {
     sleepPoolMult?: number;
     /** Bias added to ambient wetness01 floor (ambient slick intensity). */
     ambientSlickBias?: number;
+  };
+  /**
+   * Personal erotic fluid traits (arousal secretion / Skene / bladder refill).
+   * Distinct from cycleFluidTraits (overworld leukorrhea). Defaults 1 when omitted.
+   * Squirt *volume* comes from bladderFill01; this only speeds/slows refill.
+   */
+  eroticFluidTraits?: {
+    /** Mult on arousal-gated vaginal secretion (+ lust trickle). ~0.7–1.4 */
+    arousalSecretionMult?: number;
+    /** Mult on female ejaculate (Skene) climax volume. ~0.7–1.35 */
+    ejaculateVolumeMult?: number;
+    /** Mult on bladder refill rate (squirt reservoir). ~0.75–1.35 */
+    bladderFillMult?: number;
   };
   /**
    * Ideal-encounter sexual appetites by agency role (0–10, 5 = neutral).
@@ -763,6 +855,34 @@ export interface SpermCohort {
   motilityHoursLeft: number;
   /** 0 = entry site, 1 = tube meeting zone. */
   ascent01: number;
+}
+
+/**
+ * Durable anal plug stopper (overworld + Pass-Time).
+ * Encounter orificePlay.heldInsertable mirrors this while inserted.
+ */
+export interface AnalPlugState {
+  /** InsertableSizeClass id (toyS / toyM / toyL / …). */
+  sizeClass: string;
+  itemId?: string;
+}
+
+/**
+ * After plug removal: residual anal fluid for recovery trickle + late wet emission.
+ * Late emission is a wet semen reminder (not named a fart); due hour is randomized.
+ */
+export interface AnalPostPlugLeakState {
+  /** Remaining anal fluid (same family as cohort volume / seepage amount01). */
+  residualVolume01: number;
+  /** Dilation at removal — trickle while open; fades with recovery. */
+  dilation01AtRemoval: number;
+  /** Hours since plug removed. */
+  hoursSinceRemoval: number;
+  /** When the late wet emission fires (~0.35–1.15h, fatigue-biased earlier). */
+  lateEmissionDueHours: number;
+  lateEmissionDone?: boolean;
+  /** Stretch fatigue at removal — pulls late emission earlier. */
+  stretchFatigue01?: number;
 }
 
 export type PregnancyStatus =
@@ -874,13 +994,15 @@ export interface LewdDynamic {
    */
   analVergeWet?: Partial<FluidSoilBag>;
   /**
-   * Multi-lubricant slick layers by orifice (vagina | anus | mouth).
-   * Feeds dilation×lube comfort. Writers: secretion, verge dwell, act
-   * saliva/oil, climax retain. Layers are kind+amount+quality only (no donor id).
+   * Multi-lubricant slick layers by orifice
+   * (vagina | anus | mouth | cleavage | thighGap).
+   * Feeds dilation×lube comfort + mammary/intercrural friction film.
+   * Writers: secretion, verge dwell, act saliva/oil, panty wick, climax
+   * retain, friction spend. Layers are kind+amount+quality only (no donor id).
    */
   orificeSlick?: Partial<
     Record<
-      'vagina' | 'anus' | 'mouth',
+      'vagina' | 'anus' | 'mouth' | 'cleavage' | 'thighGap',
       Array<{
         kind:
           | 'vaginalSecretion'
@@ -897,6 +1019,27 @@ export interface LewdDynamic {
       }>
     >
   >;
+  /**
+   * Urine bladder fullness 0–1. Also the ♀ squirt reservoir:
+   * squirt volume is this fill × want, and a squirt drains it.
+   * Pass Time refills from hydration × eroticFluidTraits.bladderFillMult.
+   * Omitted on a woman reads as the tuning start fill.
+   */
+  bladderFill01?: number;
+  /**
+   * Body water 0–1. Falls over hours. Drinking fills the gut first.
+   * Omitted reads as a normal camp morning (~0.72).
+   */
+  hydration01?: number;
+  /** Swallowed water not yet in the body. Pass Time moves it into hydration. */
+  gutWater01?: number;
+  /** Gut illness 0–1 from unsafe water. Decays slowly. Rest cuts it. */
+  gutSickness01?: number;
+  /**
+   * Set after a fear-void so the same fear peak does not empty the bladder again.
+   * Clears once fear has fallen below the continence gate.
+   */
+  incontinenceLatch?: boolean;
   /**
    * Period cloth worn inside underwear (pad-like absorb layer).
    * Catalog items later — stub via equipStubPeriodCloth / Lab. Menstrual fluid
@@ -962,6 +1105,33 @@ export interface LewdDynamic {
    * Ephemeral encounter deposits live on EncounterArousalState.fluidDeposits.
    */
   fluidSamples?: FluidSample[];
+  /**
+   * Durable anal plug stopper. While set, anal retained-semen leak rate → 0.
+   * Removal (Lab / combat / Pass-Time) may surge residual via anal adjacency
+   * unless posture is handsKnees chest-down open.
+   */
+  analPlug?: AnalPlugState | null;
+  /**
+   * Post-removal residual: recovery trickle while dilation fades, then one
+   * late wet anal emission within ~1h (randomized). Cleared when drained.
+   */
+  analPostPlugLeak?: AnalPostPlugLeakState | null;
+  /**
+   * Phase C: bare perineum / seat skin sperm identity for splash conception.
+   * Cloth traces live on item.lewdStats.spermTracesByRegion.
+   */
+  skinSpermTraces?: Partial<Record<'crotch' | 'seat', ClothSpermTrace[]>>;
+  /**
+   * Phase F: cumulative swallowed / mucosal-consumed semen volume (relative 01).
+   * No absorb gameplay yet — data harvest for later swallow loop.
+   * Identity retained in semenConsumedByFromId (cast + generic_untracked).
+   */
+  semenConsumedVolume01?: number;
+  /**
+   * Phase F: consumed volume by depositor id (normalizeSpermFromId).
+   * Future V/A mucosal absorb can credit the same map while retiring cohorts.
+   */
+  semenConsumedByFromId?: Record<string, number>;
 }
 
 /** Kind of erotic memory available for solo fantasy. */
@@ -1273,6 +1443,10 @@ export function createDefaultSocialStats(options?: {
       note: null,
       alcoholTolerance: {},
       ...options?.static,
+      disposition: {
+        ...NEUTRAL_DISPOSITION,
+        ...options?.static?.disposition,
+      },
     },
     dynamic: {
       mood: 'calm',
@@ -1379,6 +1553,7 @@ export function createDefaultLewdExperienceBlock(
 }
 
 export function createDefaultLewdStats(options?: {
+  sex?: Sex;
   static?: LewdStaticAuthoring;
   dynamic?: Partial<LewdDynamic>;
   itemizedLewd?: ItemizedLewd;
@@ -1428,6 +1603,11 @@ export function createDefaultLewdStats(options?: {
       coldExposureDebt01: 0,
       respiratoryIllness: 'none',
       respiratoryIllnessHours: 0,
+      hydration01: 0.72,
+      gutWater01: 0,
+      gutSickness01: 0,
+      /** Urine bladder. Women also squirt from this tank. */
+      bladderFill01: options?.sex === 'F' ? 0.7 : 0.45,
       ...options?.dynamic,
     },
     itemizedLewd: options?.itemizedLewd ?? {},
@@ -1495,7 +1675,7 @@ export function createDetailedUnit(input: CreateDetailedUnitInput): Unit {
       base,
     }),
     socialStats: createDefaultSocialStats(input.socialStats),
-    lewdStats: createDefaultLewdStats(input.lewdStats),
+    lewdStats: createDefaultLewdStats({ ...input.lewdStats, sex: input.sex }),
     tradeSkills: input.tradeSkills ?? {},
     misc: input.misc ?? {},
     pictures: input.pictures ?? {},

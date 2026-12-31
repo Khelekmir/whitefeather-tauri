@@ -790,6 +790,13 @@ export const COMBAT_TUNING = {
     shiftBaseSeconds: 1.2,
     shiftSecondsPerDegree: 1.1,
     shiftMinSeconds: 1.5,
+    /**
+     * Aggressor Shift stance (same victim pose, reposition self).
+     * Sibling hop cost — flat per allowed stance change in v1.
+     */
+    shiftStanceBaseSeconds: 1.0,
+    shiftStanceSecondsPerHop: 0.8,
+    shiftStanceMinSeconds: 1.2,
 
     /** Ephemeral will-to-resist derivation. */
     willDeriveBase: 0.38,
@@ -844,6 +851,21 @@ export const COMBAT_TUNING = {
     },
     /** ST guilt when victim successfully resists a cast×cast advance. */
     castResistGuiltDelta: 22,
+
+    /**
+     * Thin hit weather / directed threat (additive affect package).
+     * Shock/triumph write unit emotion; threat writes victim→aggressor ST.
+     */
+    hitWeather: {
+      shockOnFearHit: 8,
+      shockOnWound: 12,
+      shockOnWoundLight: 5,
+      triumphOnLand: 7,
+      /** Victim→aggressor ST threat on landed hit. */
+      threatOnFearHit: 14,
+      threatOnWound: 10,
+      threatOnWoundLight: 5,
+    },
 
     /**
      * Touch/prep Respond-to gates (victim menu).
@@ -1072,7 +1094,8 @@ export const COMBAT_TUNING = {
      */
     escapeNudgePerBeat: 0.05,
     /**
-     * Strip distraction: convert this many misses into hits (or add hits if none).
+     * Distract bonus while strip **or** aggressor shiftStance is pending:
+     * convert this many misses into hits (or add hits if none).
      * 0/3→1/3 (−5%), 1/3→2/3 (+5%), 2/3→3/3 (+15%), 3/3→4/3 (+20%).
      */
     escapeStripBonusSuccesses: 1,
@@ -1136,6 +1159,90 @@ export const COMBAT_TUNING = {
     accommodateTrustedArousal: 8,
 
     /**
+     * Live body-presentation writers.
+     * Rates are per combat-second; arousal is 0–1 after /100.
+     */
+    bodyPresentation: {
+      hipRaise: {
+        /** δ += seconds × arousalRate × a² */
+        arousalRate: 0.014,
+        /**
+         * δ += seconds × fearWillYieldRate × fear × (1−will).
+         * Both fear and depleted will required (product).
+         */
+        fearWillYieldRate: 0.055,
+        /** δ += seconds × coaxRate × coax01 */
+        coaxRate: 0.045,
+        /** δ += seconds × cross × a × coax */
+        arousalCoaxCross: 0.01,
+        /** δ += seconds × actHaulRate × actHaul01 */
+        actHaulRate: 0.055,
+        /**
+         * High will damps positive δ (victim braces flat).
+         * effectiveδ *= 1 − will × willResistMult
+         */
+        willResistMult: 0.65,
+        /** Soft decay toward flat when arousal low and coax/haul/fear×will weak. */
+        decayPerSecond: 0.01,
+        decayBelowArousal: 28,
+        decayMaxCoax: 0.18,
+        /** fear×(1−will) below this counts as weak for decay. */
+        decayMaxFearWillYield: 0.12,
+      },
+      /**
+       * handsKneesRear backArch — default hollow (shoulders high) / combative.
+       * High = arched down (chest toward ground). Couples thighOpen on HK only.
+       * Same driver family as hipRaise (incl. fear×(1−will)).
+       */
+      backArch: {
+        arousalRate: 0.014,
+        fearWillYieldRate: 0.055,
+        coaxRate: 0.045,
+        arousalCoaxCross: 0.01,
+        actHaulRate: 0.055,
+        willResistMult: 0.65,
+        decayPerSecond: 0.01,
+        decayBelowArousal: 28,
+        decayMaxCoax: 0.18,
+        decayMaxFearWillYield: 0.12,
+      },
+      /**
+       * pinSupine thighOpen — default closed / combative.
+       * Opens on fear OR worn will (either), arousal, coax, act haul.
+       * IC is not gated by thighOpen; clamp boosts IC stim instead.
+       */
+      thighOpen: {
+        arousalRate: 0.012,
+        /** δ += seconds × fearRate × fear² */
+        fearRate: 0.038,
+        /** δ += seconds × willYieldRate × (1−will)² */
+        willYieldRate: 0.042,
+        coaxRate: 0.04,
+        arousalCoaxCross: 0.008,
+        actHaulRate: 0.05,
+        /**
+         * Combative brace: will × (1−fear) damps positive δ.
+         * effectiveδ *= 1 − brace × combativeResistMult
+         */
+        combativeResistMult: 0.78,
+        /** Soft decay toward shut when cold, low fear, will still up. */
+        decayPerSecond: 0.012,
+        decayBelowArousal: 28,
+        decayMaxFear: 0.28,
+        decayMaxWillYield: 0.35,
+        decayMaxCoax: 0.18,
+        /** brace01 must be at least this to clamp shut while cold. */
+        decayMinBrace: 0.35,
+      },
+      /**
+       * Intercrural clamp squeeze: shut thighs raise stim for both sides
+       * (♂ friction, ♀ shaft pressed harder to vulva/labia).
+       * mult = 1 + squeeze01 × boost (squeeze01 = 1 − thighOpen01).
+       */
+      intercruralClampSqueezeBoost: 0.38,
+    },
+
+    /**
      * Pre-penetration lube readiness (soft gate). Comfort = wet01×quality01.
      * Aligns with orificePlay dry thresholds; AI prefers prep when below.
      */
@@ -1144,6 +1251,23 @@ export const COMBAT_TUNING = {
     dryPenetrateDiscomfortPhys: 14,
     dryPenetrateDiscomfortPsych: 10,
     dryPenetrateArousalMult: 0.55,
+    /**
+     * ♂ penetrator dry-friction (same readiness gate as dryPenetrateTax).
+     * Most males find dry penis-insert uncomfortable and prefer to lubricate;
+     * cruelDry profile + berserk raise tolerate chance.
+     */
+    penetratorDryTolerateBase: 0.1,
+    /** Added to tolerate01 per point of cruelDry (0–1 profile). */
+    penetratorDryToleratePerCruelDry: 0.55,
+    /** Flat add while berserk. */
+    penetratorDryTolerateBerserk: 0.35,
+    penetratorDryDiscomfortPhys: 12,
+    penetratorDryDiscomfortPsych: 6,
+    penetratorDryArousalMult: 0.62,
+    /** NPC prep weight mult when session flagged after uncomfortable dry. */
+    npcAggressorPrepAfterDryFrictionMult: 5.5,
+    /** NPC dry penis-insert weight when flagged uncomfortable (near refuse). */
+    npcAggressorDryPenetrateAfterFrictionMult: 0.04,
     /** Prep deposit amounts / costs (combat-seconds). */
     prepSpitAmount01: 0.2,
     prepLickAmount01: 0.3,
@@ -1237,6 +1361,28 @@ export const COMBAT_TUNING = {
     },
     /** Combat-seconds to shift trousers / crotch cloth aside. */
     freePenisCostSeconds: 1.4,
+
+    /**
+     * NPC approach-style weights (named multi-prong acts).
+     * Competes with touch/penetrate once stance + cloth gates pass.
+     */
+    npcApproach: {
+      /** Family base before primaryFamily × profile × tags × appetite. */
+      familyBaseWeight: 0.95,
+      /** Just-used style this session. */
+      justUsedMult: 0.32,
+      /** Used one beat ago. */
+      recentMult: 0.62,
+      /** Never used this session — slight explore. */
+      unseenNoveltyMult: 1.12,
+      /** Repeat last successful approach (continuity). */
+      continuityMult: 1.22,
+      /** Escalation: approach tracks penetrate-like damp while stripping/prepping. */
+      stripPhaseMult: 0.1,
+      prepPhaseMult: 0.28,
+      readyPhaseMult: 1.15,
+      finishPhaseMult: 0.5,
+    },
   },
 
 

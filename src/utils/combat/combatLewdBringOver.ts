@@ -9,15 +9,12 @@ import {
   type EncounterArousalState,
   type EncounterPosture,
 } from '../lewd/encounterArousal';
-import { dischargeOnClimax } from '../lewd/fluidDischarge';
-import {
-  applyDischargesToRecipientSoil,
-  applyMaleOwnCrotchFluid,
-} from '../lewd/fluidSoil';
-import { hormonesForUnit } from '../lewd/ovulationCycle';
-import { bodilyStateFromHormones } from '../lewd/cycleBodilyState';
-import { blendOrificeSlick } from '../lewd/orificeSlick';
+import { LEWD_TUNING } from '../lewd/lewdTuning';
 import { COMBAT_TUNING } from './combatTuning';
+import {
+  applyCombatLewdClimaxFluidDump,
+  maleCrotchLikelyCovered,
+} from './combatLewdClimaxFluids';
 
 /** Near-tip gate for offering bring-over (any aggressor sex). */
 export function aggressorCanOfferBringOver(input: {
@@ -99,60 +96,30 @@ export function resolveCombatLewdBringOver(input: {
     climaxed: _c,
     edgeAtClimax,
     arousalAtClimax,
-    ...victimArousal
+    ...victimArousalBase
   } = forced;
 
-  let victimUnit = input.victimUnit;
-  const hormones = hormonesForUnit(victimUnit);
-  const cycleLen = victimUnit.lewdStats.static.ovulationCycleLength || 28;
-  const bodily = hormones
-    ? bodilyStateFromHormones(hormones, cycleLen)
-    : null;
-  const vaginaWet =
-    victimSex === 'F'
-      ? blendOrificeSlick(victimUnit.lewdStats.dynamic.orificeSlick?.vagina)
-          .wet01
-      : 0;
-
-  const discharge = dischargeOnClimax({
-    unitId: victimUnit.id,
-    sex: victimSex,
-    climaxCountAfter: victimArousal.climaxCount,
+  const dump = applyCombatLewdClimaxFluidDump({
+    climber: input.victimUnit,
+    partner: input.aggressorUnit,
+    tip: {
+      climaxCount: victimArousalBase.climaxCount,
+      edgeAtClimax,
+      arousalAtClimax,
+      arousal: victimArousalBase.arousal,
+      tipPush: LEWD_TUNING.encounter.orgasmIntensity.hybrid.tipPushWetMin + 0.4,
+      attentiveFocusSeconds: victimArousalBase.attentiveFocusSeconds,
+      squirtPeakSpent: victimArousalBase.squirtPeakSpent,
+      discomfortPsych: victimArousalBase.discomfortPsych,
+      beatQuality01: 0.7,
+      focusTargetPart: 'clitoris',
+    },
     role: 'recipient',
-    female:
-      victimSex === 'F'
-        ? {
-            edgeAtClimax,
-            arousalAtClimax,
-            climaxCountAfter: victimArousal.climaxCount,
-            lubricationRate01: bodily?.lubricationRate01 ?? 0.7,
-            orificeWet01: vaginaWet,
-            characterVolumeMult:
-              victimUnit.lewdStats.static.climaxTipMods?.volumeMult,
-          }
-        : undefined,
+    posture,
+    climberPenisExposed:
+      victimSex === 'M' ? !maleCrotchLikelyCovered(input.victimUnit) : false,
+    fluidDeposits: victimArousalBase.fluidDeposits,
   });
-
-  if (victimSex === 'F') {
-    victimUnit = applyDischargesToRecipientSoil(
-      victimUnit,
-      [discharge],
-      true,
-      {
-        encounterArousal: victimArousal.arousal,
-        posture,
-        partner: input.aggressorUnit,
-      }
-    ).unit;
-  } else {
-    const CC = 0.65;
-    victimUnit = applyMaleOwnCrotchFluid(
-      victimUnit,
-      'semen',
-      discharge.volume * CC,
-      { posture }
-    );
-  }
 
   // Light aggressor psych beat — forcing someone over.
   const aggressorArousal: EncounterArousalState = {
@@ -164,22 +131,25 @@ export function resolveCombatLewdBringOver(input: {
   log.push(
     `Bring over · victim climax` +
       (victimSex === 'F'
-        ? ` · ${discharge.surgeBand ?? 'surge'} fluid`
+        ? ` · ${dump.discharges[0]?.surgeBand ?? 'surge'} fluid`
         : ` · semen leak`)
   );
-  log.push(discharge.note);
+  log.push(...dump.log);
+  for (const d of dump.discharges) log.push(d.note);
 
   return {
     aggressorArousal,
     victimArousal: {
-      ...victimArousal,
+      ...victimArousalBase,
+      fluidDeposits: dump.fluidDeposits,
+      squirtPeakSpent: dump.squirtPeakSpent,
       discomfort: Math.max(
-        victimArousal.discomfortPhys ?? 0,
-        victimArousal.discomfortPsych ?? 0
+        victimArousalBase.discomfortPhys ?? 0,
+        victimArousalBase.discomfortPsych ?? 0
       ),
     },
-    aggressorUnit: input.aggressorUnit,
-    victimUnit,
+    aggressorUnit: dump.partner,
+    victimUnit: dump.climber,
     climaxed: true,
     log,
   };

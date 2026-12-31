@@ -223,10 +223,23 @@ export type FluidSoilBag = Record<FluidSoilKind, FluidSoilChannel>;
  * Supports soak-through and direct outer deposits (e.g. ejaculate on seat/thigh).
  */
 export type ClothSoilRegion =
+  /**
+   * Legacy crotch sum/mirror of fill-order bands (crotchCoin→Palm→Panel).
+   * Prefer bands for writers; readers of `crotch` / `soiled` still work.
+   */
   | 'crotch'
+  /** Fill-order crotch bands (Phase B) — capacities align coin / palm / soaked. */
+  | 'crotchCoin'
+  | 'crotchPalm'
+  | 'crotchPanel'
+  /** Underwear rear panel — anal adjacency (anus → verge → seat → rearGusset → crotch). */
+  | 'rearGusset'
   | 'seat'
   | 'innerThigh'
   | 'hem';
+
+/** Underwear crotch fill-order band regions (Phase B). */
+export type CrotchBandRegion = 'crotchCoin' | 'crotchPalm' | 'crotchPanel';
 
 export type FluidSoilByRegion = Partial<
   Record<ClothSoilRegion, Partial<FluidSoilBag>>
@@ -265,6 +278,17 @@ export interface GarmentPresentation {
   wetClingGain01?: number;
 }
 
+/**
+ * Cloth sperm identity (Phase C). Soil intensity stays anonymous;
+ * traces keep whose-load + volume for splash conception / harvest fantasy.
+ */
+export interface ClothSpermTrace {
+  fromId: string;
+  volume01: number;
+  /** Hours of splash-viable motility left on cloth / skin. */
+  motilityHoursLeft: number;
+}
+
 export interface LewdBonus {
   bonus: {
     /** Flat allure override added after derived presentation. */
@@ -284,6 +308,11 @@ export interface LewdBonus {
    * Outer-area male/female ejaculate can deposit directly into seat/innerThigh/hem.
    */
   soiledByRegion?: FluidSoilByRegion;
+  /**
+   * Phase C: identity-bearing sperm traces by region (fromId + volume).
+   * Anonymous soil bags stay intensity-only; splash conception reads these.
+   */
+  spermTracesByRegion?: Partial<Record<ClothSoilRegion, ClothSpermTrace[]>>;
   /**
    * Environment wetness 0–1 (rain + whole-body sweat damp).
    * Separate from genital fluid soil. Worn wetness feeds evaporative chill;

@@ -9,12 +9,9 @@ import {
   type EncounterArousalState,
   type EncounterPosture,
 } from '../lewd/encounterArousal';
-import { dischargeOnClimax } from '../lewd/fluidDischarge';
-import { applyDischargesToRecipientSoil } from '../lewd/fluidSoil';
-import { hormonesForUnit } from '../lewd/ovulationCycle';
-import { bodilyStateFromHormones } from '../lewd/cycleBodilyState';
-import { blendOrificeSlick } from '../lewd/orificeSlick';
+import { LEWD_TUNING } from '../lewd/lewdTuning';
 import { COMBAT_TUNING } from './combatTuning';
+import { applyCombatLewdClimaxFluidDump } from './combatLewdClimaxFluids';
 
 /** Near-tip gate for ♀ aggressor self-finish. */
 export function aggressorCanOfferSelfFinish(input: {
@@ -93,46 +90,28 @@ export function resolveCombatLewdSelfFinish(input: {
     climaxed: _c,
     edgeAtClimax,
     arousalAtClimax,
-    ...aggressorArousal
+    ...aggressorArousalBase
   } = forced;
 
-  let aggressorUnit = input.aggressorUnit;
-  const hormones = hormonesForUnit(aggressorUnit);
-  const cycleLen = aggressorUnit.lewdStats.static.ovulationCycleLength || 28;
-  const bodily = hormones
-    ? bodilyStateFromHormones(hormones, cycleLen)
-    : null;
-  const vaginaWet = blendOrificeSlick(
-    aggressorUnit.lewdStats.dynamic.orificeSlick?.vagina
-  ).wet01;
-
-  const discharge = dischargeOnClimax({
-    unitId: aggressorUnit.id,
-    sex: 'F',
-    climaxCountAfter: aggressorArousal.climaxCount,
-    role: 'proactive',
-    female: {
+  const dump = applyCombatLewdClimaxFluidDump({
+    climber: input.aggressorUnit,
+    partner: input.victimUnit,
+    tip: {
+      climaxCount: aggressorArousalBase.climaxCount,
       edgeAtClimax,
       arousalAtClimax,
-      climaxCountAfter: aggressorArousal.climaxCount,
-      lubricationRate01: bodily?.lubricationRate01 ?? 0.7,
-      orificeWet01: vaginaWet,
-      characterVolumeMult:
-        aggressorUnit.lewdStats.static.climaxTipMods?.volumeMult,
+      arousal: aggressorArousalBase.arousal,
+      tipPush: LEWD_TUNING.encounter.orgasmIntensity.hybrid.tipPushWetMin + 0.4,
+      attentiveFocusSeconds: aggressorArousalBase.attentiveFocusSeconds,
+      squirtPeakSpent: aggressorArousalBase.squirtPeakSpent,
+      discomfortPsych: aggressorArousalBase.discomfortPsych,
+      beatQuality01: 0.7,
+      focusTargetPart: 'clitoris',
     },
+    role: 'proactive',
+    posture,
+    fluidDeposits: aggressorArousalBase.fluidDeposits,
   });
-
-  // Aggressor soils her own crotch / orifice (recipient soil path on self).
-  aggressorUnit = applyDischargesToRecipientSoil(
-    aggressorUnit,
-    [discharge],
-    true,
-    {
-      encounterArousal: aggressorArousal.arousal,
-      posture,
-      partner: input.victimUnit,
-    }
-  ).unit;
 
   // Light victim psych beat — watching / feeling her tip.
   const victimArousal: EncounterArousalState = {
@@ -145,12 +124,17 @@ export function resolveCombatLewdSelfFinish(input: {
   };
 
   log.push(
-    `Self-finish · aggressor climax · ${discharge.surgeBand ?? 'surge'} fluid`
+    `Self-finish · aggressor climax · ${dump.discharges[0]?.surgeBand ?? 'surge'} fluid`
   );
-  log.push(discharge.note);
+  log.push(...dump.log);
+  for (const d of dump.discharges) log.push(d.note);
 
   return {
-    aggressorArousal,
+    aggressorArousal: {
+      ...aggressorArousalBase,
+      fluidDeposits: dump.fluidDeposits,
+      squirtPeakSpent: dump.squirtPeakSpent,
+    },
     victimArousal: {
       ...victimArousal,
       discomfort: Math.max(
@@ -158,8 +142,8 @@ export function resolveCombatLewdSelfFinish(input: {
         victimArousal.discomfortPsych ?? 0
       ),
     },
-    aggressorUnit,
-    victimUnit: input.victimUnit,
+    aggressorUnit: dump.climber,
+    victimUnit: dump.partner,
     climaxed: true,
     log,
   };

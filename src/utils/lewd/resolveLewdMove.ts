@@ -20,7 +20,19 @@ import {
   applySemenDischargesToReproduction,
   inferSpermEntrySite,
 } from './conception';
-import { dischargeOnClimax, type FluidDischargeEvent } from './fluidDischarge';
+import {
+  dischargesIncludeSquirt,
+  dischargesOnClimax,
+  femaleClimaxVolumeInputFromUnit,
+  type FluidDischargeEvent,
+} from './fluidDischarge';
+
+import {
+  accrueAttentiveFocusSeconds,
+  buildHybridGateInput,
+  resolveHybridClimaxStreams,
+  type OrgasmIntensityResult,
+} from './orgasmIntensity';
 import {
   appendEncounterFluidDeposits,
   depositsFromDischarges,
@@ -29,6 +41,10 @@ import {
   applyDischargesToRecipientSoil,
   applyMaleOwnCrotchFluid,
 } from './fluidSoil';
+import {
+  applySwallowedDischargesToConsumed,
+  channelsIncludeOralReceive,
+} from './semenConsumed';
 import { bondFromEdge } from './intimacyBond';
 import { applyDesireHeatDripFromLewdBeat } from './desireHeatDrip';
 import {
@@ -50,6 +66,13 @@ import {
   applyAnalTearInjury,
   applyVaginalTearInjury,
 } from './analTearInjury';
+import {
+  applyPartneredFrictionSpend,
+  cleavageFilmQualityMult,
+  slickSiteFromTarget,
+  thighGapFilmQualityMult,
+  thighOwnerRoleForChannel,
+} from './frictionSlickSpend';
 import {
   evaluateOrificeComfort,
   mergeOrificeComfortBeat,
@@ -95,7 +118,8 @@ import {
   buildGiverResponse,
   type GiverResponsePacket,
 } from './giverEngagement';
-import { nudgeEmotions } from '../social/emotionState';
+import { alcoholEmbarrassmentMult } from './alcoholLewdArousal';
+import { nudgeLewdEmotions } from './dispositionLewd';
 
 export type { LewdChannel } from './lewdChannels';
 export type { StimExpressionFrame, StimResponsePacket } from './stimResponse';
@@ -212,6 +236,8 @@ export interface LewdMoveResult {
   vaginalTearNote: string | null;
   /** Saliva/oil act deposit note this beat (when applicable). */
   lubricantDepositNote: string | null;
+  /** Friction film spend note this beat (when applicable). */
+  frictionSpendNote: string | null;
   /** Updated relationship graph when desireHeat dripped this beat. */
   relationships?: RelationshipGraph;
   /** Recipient→proactive desireHeat gained (softCap-clamped). */
@@ -232,6 +258,18 @@ export interface LewdMoveResult {
    */
   embarrassmentDelta: number;
   embarrassmentNote: string | null;
+  /**
+   * Lab-visible orgasm intensity01 when recipient tipped this beat.
+   * Undefined when no ♀ tip (or male-only tip without hybrid score).
+   */
+  orgasmIntensity?: OrgasmIntensityResult;
+  /** Hybrid stream note (dry / wet / squirt · reasons). */
+  climaxStreamNote?: string | null;
+  /**
+   * Proactive ♀ tip intensity (when proactive climaxed as F).
+   */
+  proactiveOrgasmIntensity?: OrgasmIntensityResult;
+  proactiveClimaxStreamNote?: string | null;
 }
 
 /**
@@ -295,6 +333,31 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
   if (coldPush) {
     recvPsych *= T.proactive.coldPushRecipientPsychMult;
     recvPhysio *= T.proactive.coldPushRecipientPhysioMult;
+  }
+  // Dry cleavage film softens mammary / breast-frot quality.
+  const mammaryFriction = channels.some((ch) => {
+    if (slickSiteFromTarget(ch.targetPart) !== 'cleavage') return false;
+    return (
+      /^penis/i.test(ch.actorPart) ||
+      ch.actionId === 'frotMale' ||
+      ch.actionId === 'thrust'
+    );
+  });
+  if (mammaryFriction) {
+    const cleaveMult = cleavageFilmQualityMult(recipient);
+    recvPsych *= cleaveMult;
+    recvPhysio *= Math.max(cleaveMult, 0.7);
+  }
+  // Dry thigh-gap softens intercrural (film lives on the thigh owner).
+  const intercruralCh = channels.find((ch) => thighOwnerRoleForChannel(ch));
+  if (intercruralCh) {
+    const thighUnit =
+      thighOwnerRoleForChannel(intercruralCh) === 'proactive'
+        ? proactive
+        : recipient;
+    const thighMult = thighGapFilmQualityMult(thighUnit);
+    recvPsych *= thighMult;
+    recvPhysio *= Math.max(thighMult, 0.72);
   }
 
   // Readiness / multi-channel fatigue seed **psych** only (reluctant / overload).
@@ -455,6 +518,7 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
         : 1,
     estrogen: recvHormones?.estrogen,
     testosterone: recvHormones?.testosterone,
+    dispositionUnit: recipient,
     hypersensStimIntensity: allowPhysioGains
       ? merge.hypersensStimIntensity
       : 0,
@@ -579,6 +643,21 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     secretionRatePerSec = secretion.ratePerSec;
   }
 
+  // Friction uses up film after secretion so aroused vagina can partially offset.
+  // Intercrural wick/spend runs on the thigh owner (may be proactive).
+  let frictionSpendNote: string | null = null;
+  if (allowPhysioGains) {
+    const friction = applyPartneredFrictionSpend({
+      recipient: workingRecipient,
+      proactive: workingProactive,
+      channels,
+      holdSeconds,
+    });
+    workingRecipient = friction.recipient;
+    workingProactive = friction.proactive;
+    frictionSpendNote = friction.note;
+  }
+
   const orificeWet01 = blendOrificeSlick(
     workingRecipient.lewdStats.dynamic.orificeSlick?.vagina
   ).wet01;
@@ -604,6 +683,7 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     testosterone: proactiveHormones?.testosterone,
     proactiveGiving: true,
     lust: proactive.lewdStats.dynamic.lust,
+    dispositionUnit: proactive,
   });
 
   const maleClothCtx = maleGenitalClothContext(channels);
@@ -705,69 +785,158 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
       note: lubricationNote ?? recvBodily?.blurb ?? 'arousal slick',
     });
   }
+  const targetParts = channels.map((c) => c.targetPart);
+  const recvFocusSeconds = accrueAttentiveFocusSeconds(
+    encounter.attentiveFocusSeconds,
+    holdDt,
+    targetParts
+  );
+  const proactiveFocusSeconds = accrueAttentiveFocusSeconds(
+    proactiveEncounter.attentiveFocusSeconds,
+    holdDt,
+    // Giver focus: actorParts that are genital/anal when she is F proactive tip.
+    channels.map((c) => c.actorPart)
+  );
+  let recvSquirtPeakSpent = !!encounter.squirtPeakSpent;
+  let proactiveSquirtPeakSpent = !!proactiveEncounter.squirtPeakSpent;
+  let orgasmIntensity: OrgasmIntensityResult | undefined;
+  let climaxStreamNote: string | null = null;
+  let proactiveOrgasmIntensity: OrgasmIntensityResult | undefined;
+  let proactiveClimaxStreamNote: string | null = null;
+
+  const channelGateRows = resolved.map((r) => ({
+    targetPart: r.channel.targetPart,
+    intensityMatch: r.stimulation.intensityMatch,
+    preferenceDebt01: r.preferenceDebt01,
+    psychQuality: r.psychQuality,
+    physioQuality: r.physioQuality,
+  }));
+
   if (next.climaxed) {
-    const tipMods = recipient.lewdStats.static.climaxTipMods;
-    let characterVolumeMult = 1;
-    let tipModLabel: string | undefined;
-    if (tipMods?.tipTargetIncludes?.length) {
-      const hit = tipMods.tipTargetIncludes.some((sub) =>
-        channels.some((ch) => ch.targetPart.toLowerCase().includes(sub.toLowerCase()))
-      );
-      if (hit) {
-        characterVolumeMult = tipMods.volumeMult ?? 1;
-        tipModLabel = tipMods.label;
-      }
-    }
-    discharges.push(
-      dischargeOnClimax({
+    if (recipient.sex === 'F') {
+      const gate = buildHybridGateInput({
+        tipPush: next.tipPush,
+        edgeAtClimax: next.edgeAtClimax,
+        arousalAtClimax: next.arousalAtClimax,
+        climaxCountAfter: next.climaxCount,
+        attentiveFocusSeconds: recvFocusSeconds,
+        squirtPeakSpent: recvSquirtPeakSpent,
+        discomfortPsych: next.discomfortPsych,
+        channels: channelGateRows,
+        beatQuality01: Math.max(
+          0,
+          Math.min(1, (recvPsych + recvPhysio) / 2)
+        ),
+      });
+      const gateResult = resolveHybridClimaxStreams(gate);
+      orgasmIntensity = gateResult.intensity;
+      climaxStreamNote = gateResult.note;
+      const climaxEvts = dischargesOnClimax({
         unitId: recipient.id,
         sex: recipient.sex,
         climaxCountAfter: next.climaxCount,
         role: 'recipient',
-        female:
-          recipient.sex === 'F'
-            ? {
-                edgeAtClimax: next.edgeAtClimax,
-                arousalAtClimax: next.arousalAtClimax,
-                climaxCountAfter: next.climaxCount,
-                lubricationRate01: recvBodily?.lubricationRate01 ?? 0.7,
-                orificeWet01,
-                characterVolumeMult,
-              }
-            : undefined,
-      })
-    );
-    if (tipModLabel) {
-      const last = discharges[discharges.length - 1]!;
-      last.note = `${last.note} · ${tipModLabel}`;
+        gateResult,
+        female: femaleClimaxVolumeInputFromUnit(
+          recipient,
+          {
+            edgeAtClimax: next.edgeAtClimax,
+            arousalAtClimax: next.arousalAtClimax,
+            climaxCountAfter: next.climaxCount,
+          },
+          {
+            lubricationRate01: recvBodily?.lubricationRate01 ?? 0.7,
+            orificeWet01,
+          }
+        ),
+      });
+      if (dischargesIncludeSquirt(climaxEvts)) recvSquirtPeakSpent = true;
+      discharges.push(...climaxEvts);
+    } else {
+      discharges.push(
+        ...dischargesOnClimax({
+          unitId: recipient.id,
+          sex: recipient.sex,
+          climaxCountAfter: next.climaxCount,
+          role: 'recipient',
+        })
+      );
     }
   }
-  const depositSite = inferSpermEntrySite(channels.map((c) => c.targetPart));
+  const oralReceive = channelsIncludeOralReceive(targetParts);
+  const depositSite = inferSpermEntrySite(targetParts);
   if (nextProactive.climaxed) {
-    discharges.push(
-      dischargeOnClimax({
+    const oralSwallow = proactive.sex === 'M' && oralReceive;
+    let climaxEvts: FluidDischargeEvent[];
+    if (proactive.sex === 'F' && proactiveHormones) {
+      const actorRows = resolved.map((r) => ({
+        targetPart: r.channel.actorPart,
+        intensityMatch: r.stimulation.intensityMatch,
+        preferenceDebt01: r.preferenceDebt01,
+        psychQuality: r.psychQuality,
+        physioQuality: r.physioQuality,
+      }));
+      const gate = buildHybridGateInput({
+        tipPush: nextProactive.tipPush,
+        edgeAtClimax: nextProactive.edgeAtClimax,
+        arousalAtClimax: nextProactive.arousalAtClimax,
+        climaxCountAfter: nextProactive.climaxCount,
+        attentiveFocusSeconds: proactiveFocusSeconds,
+        squirtPeakSpent: proactiveSquirtPeakSpent,
+        discomfortPsych: nextProactive.discomfortPsych,
+        channels: actorRows,
+        beatQuality01: Math.max(
+          0,
+          Math.min(1, (giver.psychQuality + giver.physioQuality) / 2)
+        ),
+      });
+      const gateResult = resolveHybridClimaxStreams(gate);
+      proactiveOrgasmIntensity = gateResult.intensity;
+      proactiveClimaxStreamNote = gateResult.note;
+      climaxEvts = dischargesOnClimax({
         unitId: proactive.id,
         sex: proactive.sex,
         climaxCountAfter: nextProactive.climaxCount,
         role: 'proactive',
-        site: proactive.sex === 'M' ? depositSite : undefined,
-        female:
-          proactive.sex === 'F' && proactiveHormones
-            ? {
-                edgeAtClimax: nextProactive.edgeAtClimax,
-                arousalAtClimax: nextProactive.arousalAtClimax,
-                climaxCountAfter: nextProactive.climaxCount,
-                lubricationRate01: bodilyStateFromHormones(
-                  proactiveHormones,
-                  proactive.lewdStats.static.ovulationCycleLength || 28
-                ).lubricationRate01,
-                orificeWet01: blendOrificeSlick(
-                  proactive.lewdStats.dynamic.orificeSlick?.vagina
-                ).wet01,
-              }
-            : undefined,
-      })
-    );
+        gateResult,
+        female: femaleClimaxVolumeInputFromUnit(
+          proactive,
+          {
+            edgeAtClimax: nextProactive.edgeAtClimax,
+            arousalAtClimax: nextProactive.arousalAtClimax,
+            climaxCountAfter: nextProactive.climaxCount,
+          },
+          {
+            lubricationRate01: bodilyStateFromHormones(
+              proactiveHormones,
+              proactive.lewdStats.static.ovulationCycleLength || 28
+            ).lubricationRate01,
+            orificeWet01: blendOrificeSlick(
+              proactive.lewdStats.dynamic.orificeSlick?.vagina
+            ).wet01,
+          }
+        ),
+      });
+      if (dischargesIncludeSquirt(climaxEvts)) proactiveSquirtPeakSpent = true;
+    } else {
+      climaxEvts = dischargesOnClimax({
+        unitId: proactive.id,
+        sex: proactive.sex,
+        climaxCountAfter: nextProactive.climaxCount,
+        role: 'proactive',
+        // Oral swallow: no tract entry site (avoids false labia cohort).
+        site: proactive.sex === 'M' && !oralReceive ? depositSite : undefined,
+      });
+    }
+    if (oralSwallow) {
+      for (const evt of climaxEvts) {
+        if (evt.kind === 'semen' || evt.kind === 'preEjaculate') {
+          evt.swallowed = true;
+          evt.note = `${evt.note} · swallowed`;
+        }
+      }
+    }
+    discharges.push(...climaxEvts);
   }
 
   // ♂ climax into own worn clothes when genital locus is under/underneath.
@@ -851,10 +1020,15 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
   // Prefer soilResult.partner when mounted overflow touched him; else keep precum/climax soil.
   const proactiveAfterSoil = soilResult.partner ?? workingProactive;
   const partnerDrip01 = soilResult.partnerDrip01;
+  // Phase F: oral swallow → semenConsumed counters (identity by fromId).
+  recipientAfterSoil = applySwallowedDischargesToConsumed(
+    recipientAfterSoil,
+    discharges
+  ).unit;
   recipientAfterSoil = applySemenDischargesToReproduction(
     recipientAfterSoil,
     discharges,
-    channels.map((c) => c.targetPart)
+    targetParts
   );
   // Immediate conception check if deep deposit already meets a live ovum.
   const reproBeat = advanceReproduction(recipientAfterSoil, 0.01);
@@ -978,15 +1152,16 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
   let embarrassmentNote: string | null = null;
   let recipientWithEmb = recipientAfterSoil;
   if (stimResponse) {
-    embarrassmentDelta = teaseEmbarrassmentDelta(
-      stimResponse.orientationFrame,
-      stimResponse.drivers.actDepth01,
-      merge.intimacyAllowed
-    );
+    embarrassmentDelta =
+      teaseEmbarrassmentDelta(
+        stimResponse.orientationFrame,
+        stimResponse.drivers.actDepth01,
+        merge.intimacyAllowed
+      ) * alcoholEmbarrassmentMult(recipientAfterSoil);
     if (embarrassmentDelta > 0) {
-      recipientWithEmb = nudgeEmotions(recipientAfterSoil, {
+      recipientWithEmb = nudgeLewdEmotions(recipientAfterSoil, {
         embarrassment: embarrassmentDelta,
-      });
+      }).unit;
       const frameTag =
         stimResponse.orientationFrame === 'teaseClose'
           ? 'tease:close'
@@ -1029,6 +1204,8 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
       techniquePracticeSeconds: techCarry,
       techniquePracticeGranted: techGranted,
       coaxTrustGranted: coaxGranted,
+      attentiveFocusSeconds: recvFocusSeconds,
+      squirtPeakSpent: recvSquirtPeakSpent,
     },
     proactiveEncounter: {
       arousal: nextProactive.arousal,
@@ -1043,12 +1220,18 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
       erection01: nextProactive.erection01 ?? 0,
       posture: nextProactive.posture ?? proactiveEncounter.posture ?? 'standing',
       fluidDeposits: proactiveEncounter.fluidDeposits ?? [],
+      attentiveFocusSeconds: proactiveFocusSeconds,
+      squirtPeakSpent: proactiveSquirtPeakSpent,
     },
     climaxed: next.climaxed,
     proactiveClimaxed: nextProactive.climaxed,
     ruined: next.ruined,
     proactiveRuined: nextProactive.ruined,
     discharges,
+    orgasmIntensity,
+    climaxStreamNote,
+    proactiveOrgasmIntensity,
+    proactiveClimaxStreamNote,
     ambientLubrication,
     lubricationFlavor,
     lubricationNote,
@@ -1105,6 +1288,7 @@ export function resolveLewdChannels(input: LewdChannelsInput): LewdMoveResult {
     vaginalTear: orificeBeat.vaginalTear,
     vaginalTearNote,
     lubricantDepositNote,
+    frictionSpendNote,
   };
 }
 

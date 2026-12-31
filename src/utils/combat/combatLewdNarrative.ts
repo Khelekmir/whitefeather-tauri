@@ -60,12 +60,16 @@ export function telegraphProse(
     }
     case 'touch':
       return `${aggressorName} moves to ${intent.label.toLowerCase()} (${intent.intensity}/10, ${intent.durationSeconds.toFixed(1)}s)…`;
+    case 'approach':
+      return `${aggressorName} settles into ${intent.label.toLowerCase()} (${intent.intensity}/10, ${intent.durationSeconds.toFixed(1)}s)…`;
     case 'penetrate':
       return `${aggressorName} prepares to ${intent.label.toLowerCase()} — intensity ${intent.intensity}/10 for ${intent.durationSeconds.toFixed(1)}s…`;
     case 'prep':
       return `${aggressorName} prepares to ${intent.label.toLowerCase()}…`;
     case 'shift':
       return `${aggressorName} hauls ${victimName} toward ${intent.toLabel.toLowerCase()} (${intent.degrees}° removed, ${intent.costSeconds.toFixed(1)}s)…`;
+    case 'shiftStance':
+      return `${aggressorName} shifts stance toward ${intent.toLabel.toLowerCase()}…`;
     case 'finish':
       return `${aggressorName} is about to finish on ${victimName} — ${intent.label.toLowerCase()}…`;
     case 'bringOver':
@@ -95,12 +99,16 @@ export function resolveProse(
     }
     case 'touch':
       return `${aggressorName} ${intent.label.toLowerCase()} — ${intent.durationSeconds.toFixed(1)}s at intensity ${intent.intensity}.${tail}`;
+    case 'approach':
+      return `${aggressorName} works ${intent.label.toLowerCase()} on ${victimName} (${intent.durationSeconds.toFixed(1)}s, intensity ${intent.intensity}).${tail}`;
     case 'penetrate':
       return `${aggressorName} forces ${intent.label.toLowerCase()} on ${victimName} (${intent.durationSeconds.toFixed(1)}s, intensity ${intent.intensity}).${tail}`;
     case 'prep':
       return `${aggressorName} ${intent.label.toLowerCase()} on ${victimName}.${tail}`;
     case 'shift':
       return `${aggressorName} forces ${victimName} into ${intent.toLabel.toLowerCase()}.${tail}`;
+    case 'shiftStance':
+      return `${aggressorName} settles into ${intent.toLabel.toLowerCase()}.${tail}`;
     case 'finish':
       return intent.spilled
         ? `${aggressorName} climaxes as ${victimName} twists away — the finish spills.${tail}`

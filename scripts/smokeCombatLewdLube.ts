@@ -21,13 +21,19 @@ import { buildSubdueHold } from '../src/utils/combat/subdueHold.ts';
 import {
   areCombatLewdOrificesExposed,
   dryPenetrateTax,
+  evaluatePenetratorDryFriction,
   findAnointingOilItemId,
   isOrificeLubeReady,
   listCombatLewdPrepOptions,
   orificeComfort01,
 } from '../src/utils/combat/combatLewdLube.ts';
-import { pickNpcAggressorCombatLewdAct } from '../src/utils/combat/combatLewdAggressorAi.ts';
+import {
+  pickNpcAggressorCombatLewdAct,
+  pickNpcAggressorCombatLewdActDetailed,
+} from '../src/utils/combat/combatLewdAggressorAi.ts';
+import { applyCombatLewdEncounterBeat } from '../src/utils/combat/combatLewdEncounterBeat.ts';
 import { COMBAT_TUNING } from '../src/utils/combat/combatTuning.ts';
+import { createEncounterArousalState } from '../src/utils/lewd/encounterArousal.ts';
 import type { FighterState } from '../src/utils/combat/resolveBasicAttack.ts';
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -156,6 +162,86 @@ assert(dry.dry, 'starts dry');
 assert(dry.discomfortPhys > 0, 'phys tax');
 assert(dry.arousalMult < 1, 'arousal mult');
 
+console.log('— ♂ penetrator dry friction (same gate; trait-gated) —');
+{
+  const alwaysUncomfortable = evaluatePenetratorDryFriction({
+    victim: ambExposed.unit,
+    mode: 'vaginal',
+    cruelDry: 0,
+    berserk: false,
+    rng: () => 0.99,
+  });
+  assert(alwaysUncomfortable.dry, 'pen friction dry gate');
+  assert(alwaysUncomfortable.uncomfortable, 'low tolerate → uncomfortable');
+  assert(alwaysUncomfortable.discomfortPhys > 0, 'pen friction phys');
+
+  const digitalNoShaft = evaluatePenetratorDryFriction({
+    victim: ambExposed.unit,
+    mode: 'digitalVaginal',
+    rng: () => 0.99,
+  });
+  assert(digitalNoShaft.dry, 'digital still dry for victim gate');
+  assert(!digitalNoShaft.uncomfortable, 'digital has no shaft friction');
+
+  let tolerateHits = 0;
+  let sTol = 7;
+  const rngTol = () => {
+    sTol = (sTol * 1664525 + 1013904223) >>> 0;
+    return (sTol >>> 0) / 0xffffffff;
+  };
+  for (let i = 0; i < 80; i++) {
+    const calm = evaluatePenetratorDryFriction({
+      victim: ambExposed.unit,
+      mode: 'anal',
+      cruelDry: 0.12,
+      berserk: false,
+      rng: rngTol,
+    });
+    if (!calm.uncomfortable) tolerateHits += 1;
+  }
+  let berserkTol = 0;
+  for (let i = 0; i < 80; i++) {
+    const mad = evaluatePenetratorDryFriction({
+      victim: ambExposed.unit,
+      mode: 'anal',
+      cruelDry: 0.22,
+      berserk: true,
+      rng: rngTol,
+    });
+    if (!mad.uncomfortable) berserkTol += 1;
+  }
+  assert(berserkTol > tolerateHits, `berserk+cruel tolerate more (${berserkTol} > ${tolerateHits})`);
+
+  const beat = applyCombatLewdEncounterBeat({
+    intent: {
+      family: 'penetrate',
+      mode: 'vaginal',
+      label: 'Vaginal',
+      intensity: 5,
+      durationSeconds: 4,
+      costSeconds: 4,
+    },
+    segmentSeconds: 4,
+    victimUnit: ambExposed.unit,
+    aggressorUnit: sain.unit,
+    victimArousal: createEncounterArousalState(),
+    aggressorArousal: createEncounterArousalState(),
+    cruelDry: 0,
+    aggressorBerserk: false,
+    rng: () => 0.99,
+  });
+  assert(beat.penetratorFriction?.uncomfortable, 'beat marks uncomfortable');
+  assert(
+    beat.aggressorArousal.discomfortPhys >
+      (createEncounterArousalState().discomfortPhys ?? 0),
+    'aggressor phys discomfort rises'
+  );
+  assert(
+    beat.log.some((l) => /penetrator discomfort|prefers prep/i.test(l)),
+    `friction log ${beat.log.join(' | ')}`
+  );
+}
+
 console.log('— spit prep → ready (exposed) —');
 const spit: CombatLewdPendingIntent = {
   family: 'prep',
@@ -279,12 +365,87 @@ for (let i = 0; i < 60; i++) {
 assert(prepCount > dryPenCount, `prep ${prepCount} vs dry pen ${dryPenCount}`);
 assert(prepCount >= 20, `prep frequent ${prepCount}`);
 
+console.log('— uncomfortable dry penetrate aborts mid-act + sets prep flag —');
+{
+  let sess = createCombatLewdSession({
+    attempt,
+    resolve,
+    victim: exposed,
+    aggressorGenitalExposed: true,
+  });
+  sess = telegraphCombatLewdIntent(sess, {
+    family: 'penetrate',
+    mode: 'vaginal',
+    label: 'Vaginal',
+    intensity: 5,
+    durationSeconds: 10,
+    costSeconds: 10,
+  });
+  const out = resolveCombatLewdAccommodate({
+    session: sess,
+    aggressor: sain,
+    victim: exposed,
+    remainingSeconds: 10,
+    rng: () => 0.99,
+  });
+  assert(!out.retelegraphed, 'uncomfortable aborts split');
+  assert(
+    out.session.aggressorPrefersLubricateOrifice === 'vagina',
+    `flag ${out.session.aggressorPrefersLubricateOrifice}`
+  );
+  assert(
+    out.log.some((l) => /uncomfortable|prefers prep|lubricate/i.test(l)),
+    `revert log ${out.log.join(' | ')}`
+  );
+}
+
+console.log('— after dry-friction flag, AI reverts hard to prep —');
+{
+  const flagged = createCombatLewdSession({
+    attempt,
+    resolve,
+    victim: exposed,
+  });
+  flagged.aggressorPrefersLubricateOrifice = 'vagina';
+  let prepAfter = 0;
+  let dryPenAfter = 0;
+  let s2 = 11;
+  const rng2 = () => {
+    s2 = (s2 * 1664525 + 1013904223) >>> 0;
+    return (s2 >>> 0) / 0xffffffff;
+  };
+  for (let i = 0; i < 40; i++) {
+    const pick = pickNpcAggressorCombatLewdActDetailed({
+      session: flagged,
+      aggressor: sain,
+      victim: exposed,
+      preferMode: 'vaginal',
+      profile: { cruelDry: 0.05, prep: 0.7, vaginal: 0.95 },
+      rng: rng2,
+    });
+    if (pick.intent.family === 'prep') prepAfter += 1;
+    if (
+      pick.intent.family === 'penetrate' &&
+      pick.intent.mode === 'vaginal'
+    ) {
+      dryPenAfter += 1;
+    }
+    assert(
+      pick.escalationPhase === 'prep',
+      `flagged dry → prep phase (${pick.escalationPhase})`
+    );
+  }
+  assert(prepAfter >= 25, `revert prep ${prepAfter}`);
+  assert(dryPenAfter <= 3, `almost no dry pen after friction ${dryPenAfter}`);
+}
+
 console.log('— after oil, AI may penetrate (exposed + ready) —');
 const oiledExposed = exposeCrotch(afterOil.victim);
 session = createCombatLewdSession({
   attempt,
   resolve,
   victim: oiledExposed,
+  aggressorGenitalExposed: true,
 });
 let penReady = 0;
 s = 99;

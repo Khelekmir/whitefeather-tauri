@@ -1,6 +1,7 @@
 import type { Unit as DetailedUnit, SpermEntrySite } from '../../types/characters';
 import type {
   ClothSoilRegion,
+  CrotchBandRegion,
   FluidSoilBag,
   FluidSoilByRegion,
   FluidSoilChannel,
@@ -50,12 +51,23 @@ import {
   type OrificeSlickById,
   type OrificeSlickReport,
 } from './orificeSlick';
+import { advanceBodyWater, drainBladderFromSquirt } from './bladderFill';
 import { accrueLustSecretionTrickle } from './vaginalSecretion';
 import {
   accrueLeukorrhea,
   accrueMenstrualBloodCurved,
   postureIsRecumbent,
 } from './overworldDischarge';
+import {
+  addClothSpermTrace,
+  addSkinSpermTrace,
+  advanceSpermTraces,
+  clearItemSpermTraces,
+  clearUnitSkinSpermTraces,
+  isSpermTraceClothRegion,
+  trySplashConceptionFromTraces,
+} from './clothSpermTrace';
+import { viscosityForSoilKind } from './fluidViscosity';
 
 const SOIL_KINDS: FluidSoilKind[] = [
   'blood',
@@ -69,6 +81,37 @@ const SOIL_KINDS: FluidSoilKind[] = [
 /** Soft crotch layers for seepage (inner → outer). Extensible for future deposits. */
 /** Core crotch soak slots. Shirt dresses (garmentLength) join when reclined — see crotchSeepageLayers. */
 export const CROTCH_SEEPAGE_SLOTS: ItemSlot[] = ['underwear', 'leg'];
+
+/** Underwear crotch fill-order bands (Phase B). */
+export const CROTCH_BAND_ORDER: CrotchBandRegion[] = [
+  'crotchCoin',
+  'crotchPalm',
+  'crotchPanel',
+];
+
+export function isCrotchBandRegion(
+  region: ClothSoilRegion
+): region is CrotchBandRegion {
+  return (
+    region === 'crotchCoin' ||
+    region === 'crotchPalm' ||
+    region === 'crotchPanel'
+  );
+}
+
+/** Expand legacy `crotch` to fill-order bands on underwear; pass-through otherwise. */
+export function expandCrotchRegionChain(
+  regions: ClothSoilRegion[],
+  item: Item
+): ClothSoilRegion[] {
+  if (item.slot !== 'underwear') return regions;
+  const out: ClothSoilRegion[] = [];
+  for (const r of regions) {
+    if (r === 'crotch') out.push(...CROTCH_BAND_ORDER);
+    else out.push(r);
+  }
+  return out;
+}
 
 /**
  * Trousers/hose hug the crotch; dresses/skirts with garmentLength do not.
@@ -153,7 +196,11 @@ export function soilKindFromDischarge(kind: FluidKind): FluidSoilKind | null {
     case 'preEjaculate':
       return 'semen';
     case 'femaleEjaculate':
+      // Skene — tackier / discharge-like bag.
       return 'vaginalDischarge';
+    case 'femaleSquirt':
+      // Clear thin gush — runs like arousal weep.
+      return 'arousalFluid';
     case 'lubricationSurge':
       return 'arousalFluid';
     default:
@@ -197,11 +244,12 @@ export function drySoilBag(
 ): FluidSoilBag {
   const next = normalizeSoilBag(bag);
   if (!(hours > 0)) return next;
-  const evaporateRate = 0.35; // fraction of wet→dry per hour
+  const evaporateRate = 0.35; // baseline wet→dry per hour (arousalFluid = 1×)
   const dryFadeRate = 0.02; // residue fades slowly
   for (const kind of SOIL_KINDS) {
     const { wet, dry } = next[kind];
-    const moved = wet * (1 - Math.exp(-evaporateRate * hours));
+    const rate = evaporateRate * viscosityForSoilKind(kind).clothDryMult;
+    const moved = wet * (1 - Math.exp(-rate * hours));
     let newWet = clamp100(wet - moved);
     let newDry = clamp100(dry + moved * 0.9);
     if (newWet < 4) {
@@ -247,13 +295,60 @@ export function regionSoilScore(
   return SOIL_KINDS.reduce((sum, k) => sum + soilIntensity(bag[k]), 0);
 }
 
+/**
+ * Sum crotchCoin + crotchPalm + crotchPanel into one bag (legacy crotch mirror).
+ * Falls back to soiled / crotch region when bands are empty.
+ */
+export function sumCrotchBandBags(
+  item: Item
+): FluidSoilBag | undefined {
+  const by = item.lewdStats.soiledByRegion;
+  if (!by) return undefined;
+  let any = false;
+  const sum = emptySoilBag();
+  for (const band of CROTCH_BAND_ORDER) {
+    const bag = by[band];
+    if (!bag) continue;
+    any = true;
+    const n = normalizeSoilBag(bag);
+    for (const kind of SOIL_KINDS) {
+      sum[kind] = {
+        wet: clamp100(sum[kind].wet + n[kind].wet),
+        dry: clamp100(sum[kind].dry + n[kind].dry),
+      };
+    }
+  }
+  return any ? sum : undefined;
+}
+
+/** Mirror band sum into legacy `crotch` region + `soiled`. */
+export function mirrorLegacyCrotchFromBands(item: Item): void {
+  const sum = sumCrotchBandBags(item);
+  if (!sum) return;
+  const prevRegions: FluidSoilByRegion = {
+    ...(item.lewdStats.soiledByRegion ?? {}),
+    crotch: sum,
+  };
+  item.lewdStats = {
+    ...item.lewdStats,
+    soiled: sum,
+    soiledByRegion: prevRegions,
+  };
+}
+
 export function soilBagForRegion(
   item: Item,
   region: ClothSoilRegion
 ): Partial<FluidSoilBag> | undefined {
+  if (region === 'crotch') {
+    const summed = sumCrotchBandBags(item);
+    if (summed) return summed;
+    const by = item.lewdStats.soiledByRegion?.crotch;
+    if (by) return by;
+    return item.lewdStats.soiled;
+  }
   const by = item.lewdStats.soiledByRegion?.[region];
   if (by) return by;
-  if (region === 'crotch') return item.lewdStats.soiled;
   return undefined;
 }
 
@@ -290,20 +385,60 @@ export function soakCapacityPoints(
   region: ClothSoilRegion = 'crotch'
 ): number {
   const S = T.cycle.clothSeepage;
+  const profile = clothSoakProfile(item);
+  // Phase B underwear crotch bands — absolute wet-point capacities × material.
+  if (item.slot === 'underwear' && isCrotchBandRegion(region)) {
+    const B = S.crotchBands;
+    const raw =
+      region === 'crotchCoin'
+        ? B.coinCapacity
+        : region === 'crotchPalm'
+          ? B.palmCapacity
+          : B.panelCapacity;
+    return Math.max(4, Math.round(raw * profile.capacityMult));
+  }
+  // Legacy crotch on underwear = sum of band capacities.
+  if (item.slot === 'underwear' && region === 'crotch') {
+    const B = S.crotchBands;
+    return Math.max(
+      8,
+      Math.round(
+        (B.coinCapacity + B.palmCapacity + B.panelCapacity) *
+          profile.capacityMult
+      )
+    );
+  }
   const base =
     item.slot === 'underwear' ? S.underwearCapacity : S.legCapacity;
   // Legwear splits capacity across zones so crotch can't hoard the whole pool.
+  // Underwear rearGusset is a dedicated share of the panty pool (anal adjacency).
   let regionShare = 1;
-  if (item.slot === 'leg') {
+  if (item.slot === 'underwear') {
+    if (region === 'rearGusset') regionShare = S.rearGussetCapacityShare;
+    else if (region === 'seat') regionShare = 0.4;
+  } else if (item.slot === 'leg') {
     if (region === 'crotch') regionShare = 0.45;
     else if (region === 'innerThigh') regionShare = 0.4;
     else if (region === 'seat') regionShare = 0.55;
     else if (region === 'hem') regionShare = 0.25;
+    else if (region === 'rearGusset') regionShare = 0.3;
+  } else if (item.slot === 'shirt' && region === 'seat') {
+    regionShare = 0.5;
   }
   return Math.max(
     8,
-    Math.round(base * regionShare * clothSoakProfile(item).capacityMult)
+    Math.round(base * regionShare * profile.capacityMult)
   );
+}
+
+/** True when region wet load has reached soak capacity (Phase B saturation gate). */
+export function isRegionSaturated(
+  item: Item,
+  region: ClothSoilRegion
+): boolean {
+  const capacity = soakCapacityPoints(item, region);
+  const load = wetLoadPoints(item, region);
+  return load + 1e-6 >= capacity;
 }
 
 /**
@@ -330,7 +465,9 @@ export function crotchSeepageLayers(
 }
 
 /**
- * Write wet soil into a garment region; mirrors crotch → legacy `soiled`.
+ * Write wet soil into a garment region.
+ * - Band regions → mirror sum into legacy crotch / soiled.
+ * - Legacy `crotch` on underwear → fill-order into bands (then mirror).
  * Direct outer deposits (ejaculate on seat/thigh) use this with region ≠ crotch.
  */
 export function applyWetSoilToItemRegion(
@@ -339,11 +476,44 @@ export function applyWetSoilToItemRegion(
   amount01: number,
   region: ClothSoilRegion = 'crotch'
 ): void {
+  // Legacy crotch write on underwear → distribute across fill-order bands.
+  if (region === 'crotch' && item.slot === 'underwear') {
+    let flow = amount01;
+    for (const band of CROTCH_BAND_ORDER) {
+      if (flow < 1e-6) break;
+      const capacity = soakCapacityPoints(item, band);
+      const load = wetLoadPoints(item, band);
+      const room01 = Math.max(0, (capacity - load) / 100);
+      const stuck = Math.min(flow, room01);
+      if (stuck > 1e-6) {
+        applyWetSoilToItemRegion(item, kind, stuck, band);
+      }
+      flow = Math.max(0, flow - stuck);
+    }
+    // Remainder past all bands still bumps legacy soiled for visibility.
+    if (flow > 1e-6) {
+      const prev = normalizeSoilBag(
+        sumCrotchBandBags(item) ?? item.lewdStats.soiled
+      );
+      const nextBag = applyWetSoil(prev, kind, flow);
+      item.lewdStats = {
+        ...item.lewdStats,
+        soiled: nextBag,
+        soiledByRegion: {
+          ...(item.lewdStats.soiledByRegion ?? {}),
+          crotch: nextBag,
+        },
+      };
+    }
+    return;
+  }
+
   const prevRegions: FluidSoilByRegion = {
     ...(item.lewdStats.soiledByRegion ?? {}),
   };
   const prevBag = normalizeSoilBag(
-    prevRegions[region] ?? (region === 'crotch' ? item.lewdStats.soiled : undefined)
+    prevRegions[region] ??
+      (region === 'crotch' ? item.lewdStats.soiled : undefined)
   );
   const nextBag = applyWetSoil(prevBag, kind, amount01);
   prevRegions[region] = nextBag;
@@ -355,6 +525,9 @@ export function applyWetSoilToItemRegion(
     nextLewd.soiled = nextBag;
   }
   item.lewdStats = nextLewd;
+  if (isCrotchBandRegion(region)) {
+    mirrorLegacyCrotchFromBands(item);
+  }
 }
 
 export interface SeepageLayerResult {
@@ -377,6 +550,15 @@ export interface CrotchSeepageOpts {
    * When omitted, partner share is still computed and returned as partnerDrip01.
    */
   partner?: DetailedUnit;
+  /**
+   * Skip Phase B saturation contact transfer (prevents partner recursion).
+   */
+  skipContactTransfer?: boolean;
+  /**
+   * Phase C: depositor id for semen cloth/skin sperm traces.
+   * Non-cast ids normalize to generic_untracked.
+   */
+  fromId?: string;
 }
 
 /** Outer leg region for overflow given posture. */
@@ -404,7 +586,9 @@ const SKIN_DRIP_ORDER: SkinDripRegion[] = [
 
 /** Cloth soil region → co-located skin film region. */
 function clothRegionToSkin(region: ClothSoilRegion): SkinDripRegion | null {
-  if (region === 'crotch') return 'crotch';
+  if (region === 'crotch' || isCrotchBandRegion(region)) return 'crotch';
+  // Rear panty panel sits over perineum / anal verge — wick toward seat film.
+  if (region === 'rearGusset') return 'seat';
   if (region === 'seat') return 'seat';
   if (region === 'innerThigh') return 'thighInner';
   if (region === 'hem') return 'calf';
@@ -464,6 +648,7 @@ function fluidContentsWord(unit: DetailedUnit): FluidContentsWord {
   const w = describeUnderwearWetness(unit);
   if (w.contents === 'mixed') return 'mixed slick';
   if (w.contents === 'semenDominant') return 'semen';
+  if (w.contents === 'urine') return 'urine';
   if (w.contents === 'arousalOnly') return 'arousal fluid';
   // Skin-only path: peek skin bags
   const skin = normalizeSoilBag(unit.lewdStats.dynamic.crotchSoil);
@@ -479,25 +664,52 @@ function fluidContentsWord(unit: DetailedUnit): FluidContentsWord {
 /**
  * Split a deposit into lateral stick vs through-seep.
  * Saturated regions absorb nothing — excess passes downstream (rate-capped).
- * Coin-sized patches may seep concurrently while still expanding laterally.
+ * Phase B crotch bands: no early concurrent seep — only saturated bleed-through
+ * (unsaturated palm can read damp without marking outer / partner).
+ * Other regions keep coin-stage early seep while expanding laterally.
  */
 function splitLateralAndThrough(
   item: Item,
   flow: number,
-  region: ClothSoilRegion
+  region: ClothSoilRegion,
+  kind: FluidSoilKind = 'arousalFluid'
 ): { stuck: number; through: number; saturated: boolean } {
   const S = T.cycle.clothSeepage;
   const profile = clothSoakProfile(item);
+  const visc = viscosityForSoilKind(kind);
+  const throughKind = visc.clothThroughMult;
   const capacity = soakCapacityPoints(item, region);
   const load = wetLoadPoints(item, region);
   const room01 = Math.max(0, (capacity - load) / 100);
   const score = regionSoilScore(item, region);
+  const bandRegion = isCrotchBandRegion(region);
+  const satThroughCap = S.maxThroughWhenSaturated01 * throughKind;
 
   // Full: stop absorbing; pass flow onward (higher cap so surges aren't erased).
   if (room01 <= 1e-6) {
     return {
       stuck: 0,
-      through: Math.min(flow, S.maxThroughWhenSaturated01),
+      through: Math.min(flow, satThroughCap),
+      saturated: true,
+    };
+  }
+
+  // Bands fill laterally only until saturated — no early outer bleed.
+  // Inter-band overflow is uncapped so coin→palm→panel fill in one deposit;
+  // crotchPanel→outer uses the saturated through cap (kind-viscosity scaled).
+  if (bandRegion) {
+    const stuck = Math.min(flow, room01);
+    const unabsorbed = Math.max(0, flow - stuck);
+    if (!(unabsorbed > 1e-6)) {
+      return { stuck, through: 0, saturated: false };
+    }
+    const through =
+      region === 'crotchPanel'
+        ? Math.min(unabsorbed, satThroughCap)
+        : unabsorbed;
+    return {
+      stuck,
+      through,
       saturated: true,
     };
   }
@@ -508,10 +720,14 @@ function splitLateralAndThrough(
     const t = Math.max(0, Math.min(1, (score - S.earlySeepFromScore) / span));
     throughShare =
       (S.earlySeepShareMin + (S.throughFraction - S.earlySeepShareMin) * t) *
-      profile.throughMult;
+      profile.throughMult *
+      throughKind;
   }
 
-  let through = Math.min(flow * throughShare, S.maxThroughPerApply01);
+  let through = Math.min(
+    flow * throughShare,
+    S.maxThroughPerApply01 * throughKind
+  );
   const lateralBudget = Math.max(0, flow - through);
   const stuck = Math.min(lateralBudget, room01);
   const unabsorbed = Math.max(0, lateralBudget - stuck);
@@ -519,7 +735,7 @@ function splitLateralAndThrough(
   if (unabsorbed > 1e-6) {
     through += Math.min(
       unabsorbed,
-      Math.max(0, S.maxThroughWhenSaturated01 - through)
+      Math.max(0, satThroughCap - through)
     );
   }
 
@@ -528,9 +744,9 @@ function splitLateralAndThrough(
 
 /**
  * Cloth region chain on a garment for this posture.
- * - Pants (hug crotch): lying/seated crotch → seat; standing crotch → innerThigh.
+ * - Pants (hug crotch): lying/seated crotch → rearGusset → seat; standing crotch → innerThigh.
  * - Dress/skirt (garmentLength, no crotch hug): reclined seat only; standing unused here.
- * - Panties (hug): reclined crotch → seat; standing crotch.
+ * - Panties (hug): reclined crotch → rearGusset → seat (supine seat-up); standing crotch.
  * - Slip-skirt underwear: reclined seat(-first); standing crotch light panel.
  */
 function regionChainForLayer(
@@ -538,18 +754,60 @@ function regionChainForLayer(
   posture: EncounterPosture
 ): ClothSoilRegion[] {
   const hugs = garmentHugsCrotch(item);
+  let chain: ClothSoilRegion[];
   if (isRearPosture(posture)) {
     if (hugs) {
-      return posture === 'sideLying'
-        ? ['crotch', 'seat', 'innerThigh']
-        : ['crotch', 'seat'];
+      // Supine / seated: fluid can track up the seat of the panties (rearGusset).
+      chain =
+        posture === 'sideLying'
+          ? ['crotch', 'rearGusset', 'seat', 'innerThigh']
+          : ['crotch', 'rearGusset', 'seat'];
+    } else {
+      chain = posture === 'sideLying' ? ['seat', 'innerThigh'] : ['seat'];
     }
-    return posture === 'sideLying' ? ['seat', 'innerThigh'] : ['seat'];
+  } else if (item.slot === 'underwear') {
+    // standing | kneeling | handsKnees | mounted — expand to bands below.
+    chain = ['crotch'];
+  } else if (!hugs) {
+    chain = ['hem'];
+  } else {
+    chain = ['crotch', 'innerThigh'];
   }
-  // standing | kneeling | handsKnees | mounted
-  if (item.slot === 'underwear') return ['crotch'];
-  if (!hugs) return ['hem'];
-  return ['crotch', 'innerThigh'];
+  return expandCrotchRegionChain(chain, item);
+}
+
+/**
+ * Anal-origin cloth chain: rearGusset first, then forward into crotch (mixing zone).
+ * Reclined also hits seat panel / outer seat (tunic/dress).
+ */
+function analRegionChainForLayer(
+  item: Item,
+  posture: EncounterPosture
+): ClothSoilRegion[] {
+  const hugs = garmentHugsCrotch(item);
+  let chain: ClothSoilRegion[];
+  if (item.slot === 'underwear') {
+    if (isRearPosture(posture)) {
+      chain =
+        posture === 'sideLying'
+          ? ['rearGusset', 'seat', 'crotch', 'innerThigh']
+          : ['rearGusset', 'seat', 'crotch'];
+    } else {
+      chain = ['rearGusset', 'crotch'];
+    }
+  } else if (isRearPosture(posture)) {
+    if (!hugs) chain = ['seat'];
+    else
+      chain =
+        posture === 'sideLying'
+          ? ['seat', 'crotch', 'innerThigh']
+          : ['seat', 'crotch'];
+  } else if (!hugs) {
+    chain = ['hem'];
+  } else {
+    chain = ['crotch', 'innerThigh'];
+  }
+  return expandCrotchRegionChain(chain, item);
 }
 
 function getSkinRegionBag(
@@ -697,7 +955,13 @@ export function advanceOrificeSlick(
   if (!prev) return unit;
   const next: OrificeSlickById = {};
   let any = false;
-  for (const orifice of ['vagina', 'anus', 'mouth'] as const) {
+  for (const orifice of [
+    'vagina',
+    'anus',
+    'mouth',
+    'cleavage',
+    'thighGap',
+  ] as const) {
     const layers = advanceOrificeSlickLayers(prev[orifice], hours);
     if (layers.length) {
       next[orifice] = layers;
@@ -793,7 +1057,7 @@ export function applyAnalVergeDwell(
   return { unit: next, stuck01: stick, overspillToSeat01, drippedOff01 };
 }
 
-/** Idle evaporate for the anal-verge pool (semen dries faster). */
+/** Idle evaporate for the anal-verge pool (Phase D: per-kind vergeEvapMult). */
 export function advanceAnalVergeWet(
   unit: DetailedUnit,
   hours: number
@@ -804,8 +1068,8 @@ export function advanceAnalVergeWet(
   const Sk = T.cycle.clothSeepage.skinDrip;
   const nextBag = emptySoilBag();
   for (const kind of SOIL_KINDS) {
-    const mult = kind === 'semen' ? Sk.vergeSemenEvaporateMult : 1;
-    const rate = Sk.vergeEvaporatePerHour * mult;
+    const rate =
+      Sk.vergeEvaporatePerHour * viscosityForSoilKind(kind).vergeEvapMult;
     const lost = bag[kind].wet * (1 - Math.exp(-rate * hours));
     nextBag[kind] = {
       wet: clamp100(bag[kind].wet - lost),
@@ -836,6 +1100,7 @@ export function applySkinSurfaceDrip(
   posture: EncounterPosture = 'standing'
 ): { unit: DetailedUnit; filmStuck01: number; drippedOff01: number } {
   const Sk = T.cycle.clothSeepage.skinDrip;
+  const visc = viscosityForSoilKind(kind);
   let flow = Math.max(0, amount01);
   let filmStuck01 = 0;
   let drippedOff01 = 0;
@@ -844,6 +1109,11 @@ export function applySkinSurfaceDrip(
   }
 
   const chain = skinRunChain(posture);
+  const stickShare = Math.min(0.92, Sk.filmStickShare * visc.stickMult);
+  // Stickier kinds shed less per station (inverse of migrate).
+  const runoffCap =
+    Sk.maxRunoffPerApply01 *
+    Math.max(0.35, Math.min(1.6, 1 / Math.max(0.4, visc.stickMult)));
 
   let next = unit;
   for (const region of chain) {
@@ -852,7 +1122,7 @@ export function applySkinSurfaceDrip(
     const prevScore = skinFilmWetPoints(bag);
     const load = prevScore;
     const room01 = Math.max(0, (Sk.filmCapacity - load) / 100);
-    const intended = flow * Sk.filmStickShare;
+    const intended = flow * stickShare;
     const stick = Math.min(intended, room01);
     if (stick > 1e-6) {
       const soiled = applyWetSoil(bag, kind, stick);
@@ -874,10 +1144,7 @@ export function applySkinSurfaceDrip(
       filmStuck01 += dwell.overspillToSeat01;
       drippedOff01 += dwell.drippedOff01;
     }
-    const runoff = Math.min(
-      Math.max(0, flow - stick),
-      Sk.maxRunoffPerApply01
-    );
+    const runoff = Math.min(Math.max(0, flow - stick), runoffCap);
     flow = runoff;
   }
 
@@ -904,7 +1171,7 @@ export function advanceSkinSurfaceDrip(
   next = advanceOrificeSlick(next, hours);
 
   // Tacky (and any film under pants): evaporate in place — no downhill run.
-  const tackyEvap = 1 - Math.exp(-Sk.tackyEvaporatePerHour * hours);
+  // Phase D: per-kind tacky evaporate (semen stays tacky longer).
   for (const region of SKIN_DRIP_ORDER) {
     const feel = getSkinRegionFeel(next, region);
     if (!hasLeg && feel === 'running') continue;
@@ -912,6 +1179,13 @@ export function advanceSkinSurfaceDrip(
     if (skinFilmWetPoints(bag) < 0.2) continue;
     const nextBag = emptySoilBag();
     for (const kind of SOIL_KINDS) {
+      const tackyEvap =
+        1 -
+        Math.exp(
+          -Sk.tackyEvaporatePerHour *
+            viscosityForSoilKind(kind).tackyEvapMult *
+            hours
+        );
       const lost = bag[kind].wet * tackyEvap;
       nextBag[kind] = {
         wet: clamp100(bag[kind].wet - lost),
@@ -923,8 +1197,7 @@ export function advanceSkinSurfaceDrip(
 
   if (hasLeg) return next;
 
-  // Uncovered: migrate running film down the posture chain.
-  const migrate = 1 - Math.exp(-Sk.migratePerHour * hours);
+  // Uncovered: migrate running film down the posture chain (kind-viscosity scaled).
   const chain = skinRunChain(posture);
 
   for (let i = 0; i < chain.length; i++) {
@@ -933,14 +1206,21 @@ export function advanceSkinSurfaceDrip(
     const bag = getSkinRegionBag(next, region);
     const prevScore = skinFilmWetPoints(bag);
     let movedTotal = 0;
+    const movedByKind: Partial<Record<FluidSoilKind, number>> = {};
     const nextBag = emptySoilBag();
     for (const kind of SOIL_KINDS) {
       const wet = bag[kind].wet;
+      const migrate =
+        1 -
+        Math.exp(
+          -Sk.migratePerHour * viscosityForSoilKind(kind).migrateMult * hours
+        );
       const move = wet * migrate;
       nextBag[kind] = {
         wet: clamp100(wet - move),
         dry: bag[kind].dry,
       };
+      movedByKind[kind] = move;
       movedTotal += move;
     }
     next = setSkinRegionBag(next, region, nextBag, 'running');
@@ -957,7 +1237,7 @@ export function advanceSkinSurfaceDrip(
       const destPrev = skinFilmWetPoints(getSkinRegionBag(next, dest));
       let destBag = getSkinRegionBag(next, dest);
       for (const kind of SOIL_KINDS) {
-        const wetPts = bag[kind].wet * migrate;
+        const wetPts = movedByKind[kind] ?? 0;
         if (wetPts > 0.01) {
           destBag = applyWetSoil(destBag, kind, wetPts / 100);
         }
@@ -986,9 +1266,25 @@ export function transferGarmentDampToSkin(
 ): DetailedUnit {
   const share = T.cycle.clothSeepage.skinDrip.undressTransferShare;
   if (!(share > 0)) return unit;
-  const regions: ClothSoilRegion[] = ['crotch', 'seat', 'innerThigh', 'hem'];
+  const regions: ClothSoilRegion[] = [
+    'crotch',
+    'crotchCoin',
+    'crotchPalm',
+    'crotchPanel',
+    'rearGusset',
+    'seat',
+    'innerThigh',
+    'hem',
+  ];
   let next = unit;
   for (const region of regions) {
+    // Prefer band bags; skip legacy crotch when bands present (avoid double wick).
+    if (
+      region === 'crotch' &&
+      CROTCH_BAND_ORDER.some((b) => item.lewdStats.soiledByRegion?.[b])
+    ) {
+      continue;
+    }
     const bag = normalizeSoilBag(soilBagForRegion(item, region));
     const skinRegion = clothRegionToSkin(region);
     if (!skinRegion) continue;
@@ -1041,6 +1337,7 @@ export function applyCrotchFluidSeepage(
 ): CrotchSeepageResult {
   const S = T.cycle.clothSeepage;
   const posture = opts?.posture ?? 'standing';
+  const semenFromId = kind === 'semen' ? opts?.fromId : undefined;
   let flow = Math.max(0, amount01);
   const layersHit: SeepageLayerResult[] = [];
   let nextUnit = unit;
@@ -1066,20 +1363,15 @@ export function applyCrotchFluidSeepage(
   const hasOuterCloth = layers.some((l) => l.slot !== 'underwear');
 
   if (layers.length === 0) {
-    // Nude / no crotch cloth — mounted can still soil partner; rest → running skin trail.
-    if (posture === 'mounted' && flow > 1e-6) {
-      partnerDrip01 = flow * S.partnerDripShareMounted;
-      flow = Math.max(0, flow - partnerDrip01);
-      if (partner && partnerDrip01 > 0.002) {
-        const pResult = applyCrotchFluidSeepage(partner, kind, partnerDrip01, {
-          posture: 'seated',
-        });
-        partner = pResult.unit;
-      }
-    }
+    // Nude / no crotch cloth — mounted partner contact is saturation-gated later;
+    // bare trail still runs on skin.
     const skin = applySkinSurfaceDrip(nextUnit, kind, flow, posture);
+    let nudeUnit = skin.unit;
+    if (semenFromId && skin.filmStuck01 > 1e-6) {
+      nudeUnit = addSkinSpermTrace(nudeUnit, 'crotch', semenFromId, skin.filmStuck01);
+    }
     return {
-      unit: skin.unit,
+      unit: nudeUnit,
       layers: [],
       skinAmount01: skin.filmStuck01,
       outerSeep: false,
@@ -1094,30 +1386,24 @@ export function applyCrotchFluidSeepage(
     const item = layers[i]!;
     const isOuter = item.slot !== 'underwear';
 
-    // After underwear, mounted posture diverts a share to partner before her outer cloth.
-    if (
-      isOuter &&
-      posture === 'mounted' &&
-      partnerDrip01 <= 0 &&
-      flow > 1e-6
-    ) {
-      partnerDrip01 = flow * S.partnerDripShareMounted;
-      flow = Math.max(0, flow - partnerDrip01);
-      if (partner && partnerDrip01 > 0.002) {
-        const pResult = applyCrotchFluidSeepage(partner, kind, partnerDrip01, {
-          posture: 'seated',
-        });
-        partner = pResult.unit;
-      }
-    }
+    // Mounted overflow→partner is Phase B saturation contact (after underwear fill),
+    // not an early share of unsaturated damp.
 
     const regions = regionChainForLayer(item, posture);
     for (const region of regions) {
       if (flow < 1e-6) break;
-      const { stuck, through } = splitLateralAndThrough(item, flow, region);
+      const { stuck, through } = splitLateralAndThrough(
+        item,
+        flow,
+        region,
+        kind
+      );
       if (stuck > 1e-6) {
         const prevScore = regionSoilScore(item, region);
         applyWetSoilToItemRegion(item, kind, stuck, region);
+        if (semenFromId && isSpermTraceClothRegion(region)) {
+          addClothSpermTrace(item, region, semenFromId, stuck);
+        }
         nextUnit = recordSoilGrowth(
           nextUnit,
           clothSnapKey(item.slot, region),
@@ -1146,7 +1432,390 @@ export function applyCrotchFluidSeepage(
       // Outer pants/dress holds leftover — no free skin runoff past it.
       if (hasOuterCloth) flow = 0;
     } else if (!hasOuterCloth && flow > 1e-6) {
-      // Underwear done; no outer cloth → bare trail (or partner if mounted).
+      // Underwear done; no outer cloth → bare trail.
+      break;
+    }
+  }
+
+  // Bare-skin free runoff only when uncovered (panties / nude path).
+  let skinAmount01 = skinFilm01;
+  if (!hasOuterCloth && flow > 1e-6) {
+    const skin = applySkinSurfaceDrip(nextUnit, kind, flow, posture);
+    nextUnit = skin.unit;
+    skinFilm01 += skin.filmStuck01;
+    skinAmount01 = skinFilm01 + skin.drippedOff01;
+    if (semenFromId && skin.filmStuck01 > 1e-6) {
+      nextUnit = addSkinSpermTrace(
+        nextUnit,
+        'crotch',
+        semenFromId,
+        skin.filmStuck01
+      );
+    }
+  }
+
+  // Phase B: saturation-gated contact marks onto self outer + partner garments.
+  if (
+    !opts?.skipContactTransfer &&
+    layers.some((l) => l.slot === 'underwear')
+  ) {
+    const contact = transferSaturatedClothContact(nextUnit, kind, {
+      posture,
+      partner,
+    });
+    nextUnit = contact.unit;
+    if (contact.partner) partner = contact.partner;
+    if (contact.transferredSelf01 > 1e-6) outerSeep = true;
+    partnerDrip01 += contact.transferredPartner01;
+    for (const hit of contact.layers) layersHit.push(hit);
+  }
+
+  return {
+    unit: nextUnit,
+    layers: layersHit,
+    skinAmount01,
+    outerSeep,
+    skinFilm01,
+    partnerDrip01,
+    partner,
+  };
+}
+
+export interface SaturatedContactOpts {
+  posture?: EncounterPosture;
+  partner?: DetailedUnit;
+  /** Override press amount01; default from saturated band wet. */
+  press01?: number;
+}
+
+export interface SaturatedContactResult {
+  unit: DetailedUnit;
+  partner?: DetailedUnit;
+  transferredSelf01: number;
+  transferredPartner01: number;
+  layers: SeepageLayerResult[];
+  note: string | null;
+}
+
+/**
+ * Phase B contact transfer v1: wet-marks from **saturated** crotch bands only
+ * onto self outer layer + partner garments. Unsaturated palm can read damp
+ * without leaving a mark. Furniture deferred.
+ */
+export function transferSaturatedClothContact(
+  unit: DetailedUnit,
+  kind: FluidSoilKind,
+  opts?: SaturatedContactOpts
+): SaturatedContactResult {
+  const B = T.cycle.clothSeepage.crotchBands;
+  const posture = opts?.posture ?? 'standing';
+  const empty: SaturatedContactResult = {
+    unit,
+    partner: opts?.partner,
+    transferredSelf01: 0,
+    transferredPartner01: 0,
+    layers: [],
+    note: null,
+  };
+  const underwear = getEquippedItem(unit, 'underwear');
+  if (!underwear) return empty;
+
+  // Coin-only saturation still reads as a contained blot — contact marks need
+  // palm or panel saturated (unsaturated palm damp leaves no outer/partner mark).
+  const palmOrPanelSat =
+    isRegionSaturated(underwear, 'crotchPalm') ||
+    isRegionSaturated(underwear, 'crotchPanel');
+  if (!palmOrPanelSat) return empty;
+
+  let saturatedScore = 0;
+  for (const band of CROTCH_BAND_ORDER) {
+    if (!isRegionSaturated(underwear, band)) continue;
+    const bag = normalizeSoilBag(soilBagForRegion(underwear, band));
+    saturatedScore += soilIntensity(bag[kind]);
+  }
+  if (saturatedScore < B.contactMinSaturatedScore) return empty;
+
+  const press01 =
+    opts?.press01 ??
+    Math.min(
+      B.contactMaxPerApply01,
+      (saturatedScore / 100) * B.contactTransferShare
+    );
+  if (!(press01 > 1e-6)) return empty;
+
+  let nextUnit = unit;
+  let partner = opts?.partner;
+  const layers: SeepageLayerResult[] = [];
+  let transferredSelf01 = 0;
+  let transferredPartner01 = 0;
+
+  // Self outer: leg crotch (standing) or seat when reclined dress/pants.
+  const outerSlot: ItemSlot =
+    isRearPosture(posture) &&
+    (() => {
+      const shirt = getEquippedItem(unit, 'shirt');
+      return !!(shirt && getItemTemplate(shirt.templateId)?.garmentLength);
+    })()
+      ? 'shirt'
+      : 'leg';
+  const outerRegion: ClothSoilRegion = isRearPosture(posture)
+    ? 'seat'
+    : 'crotch';
+  const outer = getEquippedItem(unit, outerSlot);
+  if (outer) {
+    const selfAmt = press01 * (partner ? 0.55 : 1);
+    if (selfAmt > 1e-6) {
+      const prev = regionSoilScore(outer, outerRegion);
+      applyWetSoilToItemRegion(outer, kind, selfAmt, outerRegion);
+      nextUnit = recordSoilGrowth(
+        nextUnit,
+        clothSnapKey(outer.slot, outerRegion),
+        prev,
+        regionSoilScore(outer, outerRegion),
+        selfAmt
+      );
+      layers.push({
+        slot: outer.slot,
+        name: outer.name,
+        amount01: selfAmt,
+        region: outerRegion,
+      });
+      transferredSelf01 = selfAmt;
+    }
+  }
+
+  // Partner garments (mounted / explicit partner).
+  if (partner) {
+    const partnerAmt = press01 * (outer ? 0.45 : 1);
+    if (partnerAmt > 0.002) {
+      const pResult = applyCrotchFluidSeepage(partner, kind, partnerAmt, {
+        posture: 'seated',
+        skipContactTransfer: true,
+      });
+      partner = pResult.unit;
+      transferredPartner01 = partnerAmt;
+      for (const hit of pResult.layers) layers.push(hit);
+    }
+  }
+
+  if (!(transferredSelf01 > 0) && !(transferredPartner01 > 0)) return empty;
+
+  const note = [
+    transferredSelf01 > 0
+      ? `self outer ${transferredSelf01.toFixed(2)}`
+      : null,
+    transferredPartner01 > 0
+      ? `partner ${transferredPartner01.toFixed(2)}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return {
+    unit: nextUnit,
+    partner,
+    transferredSelf01,
+    transferredPartner01,
+    layers,
+    note: note || null,
+  };
+}
+
+export interface AnalAdjacencyOpts {
+  posture?: EncounterPosture;
+  partner?: DetailedUnit;
+  /** Phase C depositor for semen cloth/skin traces. */
+  fromId?: string;
+}
+
+export interface AnalAdjacencyResult {
+  unit: DetailedUnit;
+  layers: SeepageLayerResult[];
+  vergeStuck01: number;
+  seatSkin01: number;
+  skinFilm01: number;
+  outerSeep: boolean;
+  partnerDrip01: number;
+  partner?: DetailedUnit;
+}
+
+/**
+ * Anal-origin fluid adjacency:
+ * anus emission → verge dwell → seat skin → rearGusset → crotch overflow
+ * → optional bare perineum; reclined also soils outer seat (pants / tunic / dress).
+ */
+export function applyAnalFluidAdjacency(
+  unit: DetailedUnit,
+  kind: FluidSoilKind,
+  amount01: number,
+  opts?: AnalAdjacencyOpts
+): AnalAdjacencyResult {
+  const S = T.cycle.clothSeepage;
+  const A = S.analAdjacency;
+  const posture = opts?.posture ?? 'standing';
+  const semenFromId = kind === 'semen' ? opts?.fromId : undefined;
+  const empty: AnalAdjacencyResult = {
+    unit,
+    layers: [],
+    vergeStuck01: 0,
+    seatSkin01: 0,
+    skinFilm01: 0,
+    outerSeep: false,
+    partnerDrip01: 0,
+    partner: opts?.partner,
+  };
+  if (!(amount01 > 1e-6)) return empty;
+
+  let flow = amount01;
+  let nextUnit = unit;
+  let partner = opts?.partner;
+  const layersHit: SeepageLayerResult[] = [];
+  let vergeStuck01 = 0;
+  let seatSkin01 = 0;
+  let skinFilm01 = 0;
+  let outerSeep = false;
+  let partnerDrip01 = 0;
+
+  // 1) Verge dwell (canonical anal station).
+  const vergeArrival = flow * A.vergeShare;
+  if (vergeArrival > 1e-6) {
+    const dwell = applyAnalVergeDwell(nextUnit, kind, vergeArrival);
+    nextUnit = dwell.unit;
+    vergeStuck01 = dwell.stuck01;
+    seatSkin01 += dwell.overspillToSeat01;
+    skinFilm01 += dwell.overspillToSeat01;
+    flow = Math.max(0, flow - vergeArrival);
+  }
+
+  // 2) Seat skin film (rear trail / perineum-adjacent).
+  const seatAmt = flow * A.seatSkinShare;
+  if (seatAmt > 1e-6) {
+    const Sk = S.skinDrip;
+    const bag = getSkinRegionBag(nextUnit, 'seat');
+    const prev = skinFilmWetPoints(bag);
+    const room01 = Math.max(0, (Sk.filmCapacity - prev) / 100);
+    const stick = Math.min(seatAmt, room01);
+    if (stick > 1e-6) {
+      nextUnit = setSkinRegionBag(
+        nextUnit,
+        'seat',
+        applyWetSoil(bag, kind, stick),
+        'running'
+      );
+      nextUnit = recordSoilGrowth(
+        nextUnit,
+        skinSnapKey('seat'),
+        prev,
+        skinFilmWetPoints(getSkinRegionBag(nextUnit, 'seat')),
+        stick
+      );
+      seatSkin01 += stick;
+      skinFilm01 += stick;
+      if (semenFromId) {
+        nextUnit = addSkinSpermTrace(nextUnit, 'seat', semenFromId, stick);
+      }
+    }
+    flow = Math.max(0, flow - seatAmt) + Math.max(0, seatAmt - stick);
+  }
+
+  // 3) Cloth: underwear rearGusset → crotch; outer seat when reclined.
+  const layers = crotchSeepageLayers(nextUnit, posture);
+  const hasOuterCloth = layers.some((l) => l.slot !== 'underwear');
+
+  if (layers.length === 0) {
+    if (posture === 'mounted' && flow > 1e-6) {
+      partnerDrip01 = flow * S.partnerDripShareMounted;
+      flow = Math.max(0, flow - partnerDrip01);
+      if (partner && partnerDrip01 > 0.002) {
+        const pResult = applyCrotchFluidSeepage(partner, kind, partnerDrip01, {
+          posture: 'seated',
+          fromId: semenFromId,
+        });
+        partner = pResult.unit;
+      }
+    }
+    const skin = applySkinSurfaceDrip(nextUnit, kind, flow, posture);
+    let nudeUnit = skin.unit;
+    if (semenFromId && skin.filmStuck01 > 1e-6) {
+      nudeUnit = addSkinSpermTrace(
+        nudeUnit,
+        'crotch',
+        semenFromId,
+        skin.filmStuck01
+      );
+    }
+    return {
+      unit: nudeUnit,
+      layers: layersHit,
+      vergeStuck01,
+      seatSkin01,
+      skinFilm01: skinFilm01 + skin.filmStuck01,
+      outerSeep: false,
+      partnerDrip01,
+      partner,
+    };
+  }
+
+  for (let i = 0; i < layers.length; i++) {
+    if (flow < 1e-6) break;
+    const item = layers[i]!;
+    const isOuter = item.slot !== 'underwear';
+
+    if (
+      isOuter &&
+      posture === 'mounted' &&
+      partnerDrip01 <= 0 &&
+      flow > 1e-6
+    ) {
+      partnerDrip01 = flow * S.partnerDripShareMounted;
+      flow = Math.max(0, flow - partnerDrip01);
+      if (partner && partnerDrip01 > 0.002) {
+        const pResult = applyCrotchFluidSeepage(partner, kind, partnerDrip01, {
+          posture: 'seated',
+          fromId: semenFromId,
+        });
+        partner = pResult.unit;
+      }
+    }
+
+    const regions = analRegionChainForLayer(item, posture);
+    for (const region of regions) {
+      if (flow < 1e-6) break;
+      const { stuck, through } = splitLateralAndThrough(
+        item,
+        flow,
+        region,
+        kind
+      );
+      if (stuck > 1e-6) {
+        const prevScore = regionSoilScore(item, region);
+        applyWetSoilToItemRegion(item, kind, stuck, region);
+        if (semenFromId && isSpermTraceClothRegion(region)) {
+          addClothSpermTrace(item, region, semenFromId, stuck);
+        }
+        nextUnit = recordSoilGrowth(
+          nextUnit,
+          clothSnapKey(item.slot, region),
+          prevScore,
+          regionSoilScore(item, region),
+          stuck
+        );
+        layersHit.push({
+          slot: item.slot,
+          name: item.name,
+          amount01: stuck,
+          region,
+        });
+        if (isOuter) outerSeep = true;
+        nextUnit = applyClothContactWick(nextUnit, kind, region, stuck);
+        skinFilm01 += stuck * S.skinDrip.clothWickToSkinShare;
+      }
+      flow = through;
+    }
+
+    if (isOuter) {
+      if (hasOuterCloth) flow = 0;
+    } else if (!hasOuterCloth && flow > 1e-6) {
       if (posture === 'mounted' && partnerDrip01 <= 0) {
         partnerDrip01 = flow * S.partnerDripShareMounted;
         flow = Math.max(0, flow - partnerDrip01);
@@ -1161,21 +1830,51 @@ export function applyCrotchFluidSeepage(
     }
   }
 
-  // Bare-skin free runoff only when uncovered (panties / nude path).
-  let skinAmount01 = skinFilm01;
   if (!hasOuterCloth && flow > 1e-6) {
-    const skin = applySkinSurfaceDrip(nextUnit, kind, flow, posture);
-    nextUnit = skin.unit;
-    skinFilm01 += skin.filmStuck01;
-    skinAmount01 = skinFilm01 + skin.drippedOff01;
+    const peri = flow * A.perineumSkinShareWhenBare;
+    const rest = Math.max(0, flow - peri);
+    if (peri > 1e-6) {
+      const bag = getSkinRegionBag(nextUnit, 'crotch');
+      const prev = skinFilmWetPoints(bag);
+      const Sk = S.skinDrip;
+      const room01 = Math.max(0, (Sk.filmCapacity - prev) / 100);
+      const stick = Math.min(peri, room01);
+      if (stick > 1e-6) {
+        nextUnit = setSkinRegionBag(
+          nextUnit,
+          'crotch',
+          applyWetSoil(bag, kind, stick),
+          'running'
+        );
+        skinFilm01 += stick;
+        if (semenFromId) {
+          nextUnit = addSkinSpermTrace(nextUnit, 'crotch', semenFromId, stick);
+        }
+      }
+      flow = rest + Math.max(0, peri - stick);
+    }
+    if (flow > 1e-6) {
+      const skin = applySkinSurfaceDrip(nextUnit, kind, flow, posture);
+      nextUnit = skin.unit;
+      skinFilm01 += skin.filmStuck01;
+      if (semenFromId && skin.filmStuck01 > 1e-6) {
+        nextUnit = addSkinSpermTrace(
+          nextUnit,
+          'crotch',
+          semenFromId,
+          skin.filmStuck01
+        );
+      }
+    }
   }
 
   return {
     unit: nextUnit,
     layers: layersHit,
-    skinAmount01,
-    outerSeep,
+    vergeStuck01,
+    seatSkin01,
     skinFilm01,
+    outerSeep,
     partnerDrip01,
     partner,
   };
@@ -1288,9 +1987,12 @@ export function applyDischargesToRecipientSoil(
     if (!kind) continue;
     if (d.kind === 'semen' || d.kind === 'preEjaculate') {
       if (d.fromId === recipient.id) continue;
+      // Phase F: swallowed oral volume skips crotch soil (counter owns it).
+      if (d.swallowed) continue;
       const r = applyCrotchFluidSeepage(unit, kind, d.volume * 0.85, {
         ...seepOpts,
         partner,
+        fromId: d.fromId,
       });
       unit = r.unit;
       if (r.partner) partner = r.partner;
@@ -1305,13 +2007,19 @@ export function applyDischargesToRecipientSoil(
         partnerDrip01 += a.partnerDrip01;
       }
     } else if (d.fromId === recipient.id) {
-      if (d.kind === 'femaleEjaculate') {
-        // One truth volume → orifice retain + cloth seep.
-        const orificeShare = d.orificeShare ?? T.cycle.femaleClimaxFluid.orificeShare;
-        const clothShare = d.clothShare ?? T.cycle.femaleClimaxFluid.clothShare;
+      if (!(d.volume > 1e-6)) continue;
+      if (d.kind === 'femaleEjaculate' || d.kind === 'femaleSquirt') {
+        // Stream split: ejaculate → tacky retain+cloth; squirt → mostly cloth runoff.
+        const defaults =
+          d.kind === 'femaleEjaculate'
+            ? T.cycle.femaleClimaxStreams.ejaculate
+            : T.cycle.femaleClimaxStreams.squirt;
+        const orificeShare = d.orificeShare ?? defaults.orificeShare;
+        const clothShare = d.clothShare ?? defaults.clothShare;
         const orificeAmt = d.volume * orificeShare;
         if (orificeAmt > 1e-6) {
           const prev = unit.lewdStats.dynamic.orificeSlick ?? {};
+          // Squirt adds little lasting comfort film; still vaginalSecretion kind.
           const vagina = addOrificeSlickLayer(
             prev.vagina,
             'vaginalSecretion',
@@ -1328,6 +2036,9 @@ export function applyDischargesToRecipientSoil(
           unit = r.unit;
           if (r.partner) partner = r.partner;
           partnerDrip01 += r.partnerDrip01;
+        }
+        if (d.kind === 'femaleSquirt') {
+          unit = drainBladderFromSquirt(unit, d.volume);
         }
       } else {
         const r = applyCrotchFluidSeepage(unit, kind, d.volume * 0.55, {
@@ -1447,10 +2158,15 @@ const VAGINAL_SITES: SpermEntrySite[] = [
   'labia',
 ];
 
+/** True when a durable anal plug is stopping leaks. */
+export function hasAnalPlugStopper(unit: DetailedUnit): boolean {
+  return !!unit.lewdStats.dynamic.analPlug;
+}
+
 /**
- * Retained semen in tract slowly leaks onto crotch cloth while dressed.
- * Hasty dress without cleaning → underwear fill → possible leg overflow.
- * Anal path uses a higher stub rate; plug influence tabled for later.
+ * Retained semen in tract slowly leaks onto cloth while dressed.
+ * Vaginal → crotch seepage. Anal → anal adjacency (rearGusset path).
+ * Durable analPlug zeros anal leak until removal surge / post-plug trickle.
  */
 export function accrueRetainedSemenLeak(
   unit: DetailedUnit,
@@ -1468,23 +2184,368 @@ export function accrueRetainedSemenLeak(
 
   let vaginalVol = 0;
   let analVol = 0;
+  /** Dominant fromId by volume for trace writers. */
+  const vaginalByFrom = new Map<string, number>();
+  const analByFrom = new Map<string, number>();
   for (const c of cohorts) {
-    if (VAGINAL_SITES.includes(c.entrySite)) vaginalVol += c.volume;
-    else if (c.entrySite === 'anus') analVol += c.volume;
+    if (VAGINAL_SITES.includes(c.entrySite)) {
+      vaginalVol += c.volume;
+      vaginalByFrom.set(c.fromId, (vaginalByFrom.get(c.fromId) ?? 0) + c.volume);
+    } else if (c.entrySite === 'anus') {
+      analVol += c.volume;
+      analByFrom.set(c.fromId, (analByFrom.get(c.fromId) ?? 0) + c.volume);
+    }
     // perineum splash is already external — skip tract leak
   }
+
+  const dominantFrom = (map: Map<string, number>): string | undefined => {
+    let bestId: string | undefined;
+    let best = 0;
+    for (const [id, vol] of map) {
+      if (vol > best) {
+        best = vol;
+        bestId = id;
+      }
+    }
+    return bestId;
+  };
 
   let next = unit;
   const vaginalLeak = vaginalVol * S.vaginalSemenLeakPerHour * hours;
   if (vaginalLeak >= 0.002) {
-    next = applyCrotchFluidSeepage(next, 'semen', vaginalLeak, seepOpts).unit;
+    next = applyCrotchFluidSeepage(next, 'semen', vaginalLeak, {
+      ...seepOpts,
+      fromId: dominantFrom(vaginalByFrom),
+    }).unit;
   }
-  // Anal retention leak stub (plug / tropes later — rate only for now).
-  const analLeak = analVol * S.analSemenLeakPerHour * hours;
-  if (analLeak >= 0.002) {
-    next = applyCrotchFluidSeepage(next, 'semen', analLeak, seepOpts).unit;
+  if (!hasAnalPlugStopper(next) && analVol > 0) {
+    const analLeak = analVol * S.analSemenLeakPerHour * hours;
+    if (analLeak >= 0.002) {
+      next = applyAnalFluidAdjacency(next, 'semen', analLeak, {
+        posture: seepOpts.posture,
+        partner: seepOpts.partner,
+        fromId: dominantFrom(analByFrom),
+      }).unit;
+    }
   }
   return next;
+}
+
+function analCohortVolume(unit: DetailedUnit): number {
+  const cohorts = unit.lewdStats.dynamic.spermCohorts;
+  if (!cohorts?.length) return 0;
+  let vol = 0;
+  for (const c of cohorts) {
+    if (c.entrySite === 'anus') vol += c.volume;
+  }
+  return vol;
+}
+
+function dominantAnalFromId(unit: DetailedUnit): string | undefined {
+  const cohorts = unit.lewdStats.dynamic.spermCohorts;
+  if (!cohorts?.length) return undefined;
+  let bestId: string | undefined;
+  let best = 0;
+  for (const c of cohorts) {
+    if (c.entrySite !== 'anus') continue;
+    if (c.volume > best) {
+      best = c.volume;
+      bestId = c.fromId;
+    }
+  }
+  return bestId;
+}
+
+/** Reduce anus cohort volumes proportionally after a surge / emission. */
+function reduceAnalCohortVolume(
+  unit: DetailedUnit,
+  removedVolume: number
+): DetailedUnit {
+  if (!(removedVolume > 1e-6)) return unit;
+  const cohorts = unit.lewdStats.dynamic.spermCohorts;
+  if (!cohorts?.length) return unit;
+  let analVol = 0;
+  for (const c of cohorts) {
+    if (c.entrySite === 'anus') analVol += c.volume;
+  }
+  if (!(analVol > 1e-6)) return unit;
+  const keep = Math.max(0, 1 - removedVolume / analVol);
+  const next = cohorts
+    .map((c) => {
+      if (c.entrySite !== 'anus') return c;
+      const volume = c.volume * keep;
+      if (volume < 0.04) return null;
+      return { ...c, volume };
+    })
+    .filter((c): c is NonNullable<typeof c> => c != null);
+  return {
+    ...unit,
+    lewdStats: {
+      ...unit.lewdStats,
+      dynamic: { ...unit.lewdStats.dynamic, spermCohorts: next },
+    },
+  };
+}
+
+export interface RemoveAnalPlugOpts {
+  posture?: EncounterPosture;
+  partner?: DetailedUnit;
+  /**
+   * handsKnees chest-down open (back arched down, knees apart).
+   * Gravity retains — surge is negligible.
+   */
+  hkChestDownOpen?: boolean;
+  /** Dilation at removal (defaults from encounter play or plug seed). */
+  dilation01?: number;
+  stretchFatigue01?: number;
+  /** Deterministic late-emission due hours (tests); else randomized in band. */
+  lateEmissionDueHours?: number;
+  rng?: () => number;
+}
+
+export interface RemoveAnalPlugResult {
+  unit: DetailedUnit;
+  surged01: number;
+  residual01: number;
+  surgeSuppressed: boolean;
+  note: string;
+  layers: SeepageLayerResult[];
+}
+
+/**
+ * Remove durable anal plug: surge residual unless HK chest-down open.
+ * Small load → full surge; large → partial + analPostPlugLeak (trickle + late emission).
+ */
+export function removeAnalPlug(
+  unit: DetailedUnit,
+  opts?: RemoveAnalPlugOpts
+): RemoveAnalPlugResult {
+  const P = T.cycle.clothSeepage.analPlug;
+  const posture = opts?.posture ?? 'standing';
+  const plug = unit.lewdStats.dynamic.analPlug;
+  const empty: RemoveAnalPlugResult = {
+    unit,
+    surged01: 0,
+    residual01: 0,
+    surgeSuppressed: false,
+    note: 'no plug',
+    layers: [],
+  };
+  if (!plug) return empty;
+
+  const analVol = analCohortVolume(unit);
+  const rng = opts?.rng ?? Math.random;
+  const surgeSuppressed =
+    posture === 'handsKnees' && !!opts?.hkChestDownOpen;
+  const small = analVol <= P.smallLoadVolumeMax;
+  let surgeShare: number = small ? P.surgeShareSmall : P.surgeShareLarge;
+  if (surgeSuppressed) surgeShare = P.hkChestDownSurgeShare;
+
+  const surged01 = analVol * surgeShare;
+  let next = unit;
+  let layers: SeepageLayerResult[] = [];
+  if (surged01 >= 0.002) {
+    const adj = applyAnalFluidAdjacency(next, 'semen', surged01, {
+      posture,
+      partner: opts?.partner,
+      fromId: dominantAnalFromId(next),
+    });
+    next = adj.unit;
+    layers = adj.layers;
+    next = reduceAnalCohortVolume(next, surged01);
+  }
+
+  const residual01 = Math.max(0, analVol - surged01);
+  const dilation01 = Math.max(
+    0,
+    Math.min(1, opts?.dilation01 ?? 0.55)
+  );
+  const stretchFatigue01 = Math.max(
+    0,
+    Math.min(1, opts?.stretchFatigue01 ?? 0)
+  );
+
+  let lateDue =
+    opts?.lateEmissionDueHours ??
+    P.lateEmissionMinHours +
+      rng() * (P.lateEmissionMaxHours - P.lateEmissionMinHours);
+  lateDue = Math.max(
+    P.lateEmissionMinHours * 0.5,
+    lateDue - stretchFatigue01 * P.lateEmissionFatigueBiasHours
+  );
+
+  const clearPlug = {
+    ...next.lewdStats.dynamic,
+    analPlug: null,
+    analPostPlugLeak:
+      residual01 >= 0.05 && !surgeSuppressed
+        ? {
+            residualVolume01: residual01,
+            dilation01AtRemoval: dilation01,
+            hoursSinceRemoval: 0,
+            lateEmissionDueHours: lateDue,
+            lateEmissionDone: false,
+            stretchFatigue01,
+          }
+        : residual01 >= 0.05 && surgeSuppressed
+          ? {
+              // Retained by gravity — still schedule trickle/emission when they rise.
+              residualVolume01: residual01,
+              dilation01AtRemoval: dilation01,
+              hoursSinceRemoval: 0,
+              lateEmissionDueHours: lateDue,
+              lateEmissionDone: false,
+              stretchFatigue01,
+            }
+          : null,
+  };
+
+  next = {
+    ...next,
+    lewdStats: {
+      ...next.lewdStats,
+      dynamic: clearPlug,
+    },
+  };
+
+  const note = surgeSuppressed
+    ? `plug removed · chest-down open retains (${surged01.toFixed(2)} seep)`
+    : small
+      ? `plug removed · full surge ${surged01.toFixed(2)}`
+      : `plug removed · partial surge ${surged01.toFixed(2)} · residual ${residual01.toFixed(2)}`;
+
+  return {
+    unit: next,
+    surged01,
+    residual01,
+    surgeSuppressed,
+    note,
+    layers,
+  };
+}
+
+export interface AdvanceAnalPostPlugLeakResult {
+  unit: DetailedUnit;
+  trickled01: number;
+  lateEmitted01: number;
+  note: string | null;
+}
+
+/**
+ * Pass-Time: recovery trickle while dilation fades, then one late wet anal emission.
+ */
+export function advanceAnalPostPlugLeak(
+  unit: DetailedUnit,
+  hours: number,
+  opts?: { posture?: EncounterPosture; partner?: DetailedUnit }
+): AdvanceAnalPostPlugLeakResult {
+  const empty: AdvanceAnalPostPlugLeakResult = {
+    unit,
+    trickled01: 0,
+    lateEmitted01: 0,
+    note: null,
+  };
+  if (unit.sex !== 'F' || !(hours > 0)) return empty;
+  const state = unit.lewdStats.dynamic.analPostPlugLeak;
+  if (!state || state.residualVolume01 < 0.04) {
+    if (state) {
+      return {
+        unit: {
+          ...unit,
+          lewdStats: {
+            ...unit.lewdStats,
+            dynamic: { ...unit.lewdStats.dynamic, analPostPlugLeak: null },
+          },
+        },
+        trickled01: 0,
+        lateEmitted01: 0,
+        note: null,
+      };
+    }
+    return empty;
+  }
+  // Plugged again — pause post-leak until next removal.
+  if (hasAnalPlugStopper(unit)) return empty;
+
+  const P = T.cycle.clothSeepage.analPlug;
+  const posture = opts?.posture ?? 'standing';
+  let residual = state.residualVolume01;
+  let dil = Math.max(
+    0,
+    state.dilation01AtRemoval - P.postRemovalDilationFadePerHour * hours
+  );
+  const hoursSince = state.hoursSinceRemoval + hours;
+  let next = unit;
+  let trickled01 = 0;
+  let lateEmitted01 = 0;
+  let note: string | null = null;
+
+  // Recovery trickle while still somewhat open.
+  const dilGate = Math.max(dil, state.dilation01AtRemoval * 0.35);
+  if (dilGate > 0.08 && residual > 0.04) {
+    const trickle = Math.min(
+      residual,
+      residual * P.recoveryTricklePerHourAtOpen * dilGate * hours
+    );
+    if (trickle >= 0.002) {
+      const adj = applyAnalFluidAdjacency(next, 'semen', trickle, {
+        posture,
+        partner: opts?.partner,
+        fromId: dominantAnalFromId(next),
+      });
+      next = adj.unit;
+      next = reduceAnalCohortVolume(next, trickle);
+      residual = Math.max(0, residual - trickle);
+      trickled01 = trickle;
+    }
+  }
+
+  let lateDone = !!state.lateEmissionDone;
+  if (
+    !lateDone &&
+    hoursSince + 1e-6 >= state.lateEmissionDueHours &&
+    residual >= 0.05
+  ) {
+    const emit = residual * P.lateEmissionVolumeShare;
+    if (emit >= 0.002) {
+      const adj = applyAnalFluidAdjacency(next, 'semen', emit, {
+        posture,
+        partner: opts?.partner,
+        fromId: dominantAnalFromId(next),
+      });
+      next = adj.unit;
+      next = reduceAnalCohortVolume(next, emit);
+      residual = Math.max(0, residual - emit);
+      lateEmitted01 = emit;
+      lateDone = true;
+      note = `wet anal emission ${emit.toFixed(2)}`;
+    }
+  }
+
+  const clear =
+    residual < 0.04 && (lateDone || hoursSince > P.lateEmissionMaxHours + 0.5);
+
+  next = {
+    ...next,
+    lewdStats: {
+      ...next.lewdStats,
+      dynamic: {
+        ...next.lewdStats.dynamic,
+        analPostPlugLeak: clear
+          ? null
+          : {
+              residualVolume01: residual,
+              dilation01AtRemoval: dil,
+              hoursSinceRemoval: hoursSince,
+              lateEmissionDueHours: state.lateEmissionDueHours,
+              lateEmissionDone: lateDone,
+              stretchFatigue01: state.stretchFatigue01,
+            },
+      },
+    },
+  };
+
+  return { unit: next, trickled01, lateEmitted01, note };
 }
 
 function dryItemRegions(item: Item, hours: number): void {
@@ -1504,8 +2565,13 @@ function dryItemRegions(item: Item, hours: number): void {
     ...(soiled ? { soiled } : {}),
     ...(soiledByRegion ? { soiledByRegion } : {}),
   };
-  // Keep crotch mirror in sync when regions exist.
-  if (soiledByRegion?.crotch) {
+  // Prefer band sum mirror when Phase B bands exist.
+  if (
+    soiledByRegion &&
+    CROTCH_BAND_ORDER.some((b) => soiledByRegion![b])
+  ) {
+    mirrorLegacyCrotchFromBands(item);
+  } else if (soiledByRegion?.crotch) {
     item.lewdStats.soiled = normalizeSoilBag(soiledByRegion.crotch);
   }
 }
@@ -1522,15 +2588,20 @@ export function dryUnitAndUnderwearSoil(
     }
   }
   // Skin film does not soak in — light surface evaporate only (no wet→dry cloth soak).
+  // Phase D: kind tackyEvapMult scales this residual path too.
   const map = unit.lewdStats.dynamic.skinFluidByRegion;
   let skinFluidByRegion = map ? { ...map } : undefined;
   let crotchSoil = drySoilBag(unit.lewdStats.dynamic.crotchSoil, hours);
   if (skinFluidByRegion) {
-    const evaporate = 1 - Math.exp(-0.45 * hours);
     for (const region of SKIN_DRIP_ORDER) {
       const bag = normalizeSoilBag(skinFluidByRegion[region]);
       const nextBag = emptySoilBag();
       for (const kind of SOIL_KINDS) {
+        const evaporate =
+          1 -
+          Math.exp(
+            -0.45 * viscosityForSoilKind(kind).tackyEvapMult * hours
+          );
         const lost = bag[kind].wet * evaporate;
         nextBag[kind] = {
           wet: clamp100(bag[kind].wet - lost),
@@ -1575,6 +2646,7 @@ export function launderUnderwear(unit: DetailedUnit): DetailedUnit {
       soiled: clearSoilBag(),
       soiledByRegion: undefined,
     };
+    clearItemSpermTraces(item);
   }
   return unit;
 }
@@ -1592,9 +2664,10 @@ export function launderCrotchLayers(unit: DetailedUnit): DetailedUnit {
         soiled: clearSoilBag(),
         soiledByRegion: undefined,
       };
+      clearItemSpermTraces(item);
     }
   }
-  return {
+  return clearUnitSkinSpermTraces({
     ...unit,
     lewdStats: {
       ...unit.lewdStats,
@@ -1609,11 +2682,11 @@ export function launderCrotchLayers(unit: DetailedUnit): DetailedUnit {
         orificeSlick: undefined,
       },
     },
-  };
+  });
 }
 
 export function batheClearSkinSoil(unit: DetailedUnit): DetailedUnit {
-  return {
+  return clearUnitSkinSpermTraces({
     ...unit,
     lewdStats: {
       ...unit.lewdStats,
@@ -1628,7 +2701,7 @@ export function batheClearSkinSoil(unit: DetailedUnit): DetailedUnit {
         orificeSlick: undefined,
       },
     },
-  };
+  });
 }
 
 export interface RegionWetCue {
@@ -1666,8 +2739,10 @@ export interface SoilCues {
   wantsBath: boolean;
   /** Fluid reached leg / outer crotch layer. */
   outerSeep: boolean;
-  /** Legwear region patch sizes (crotch / seat / innerThigh). */
+  /** Legwear region patch sizes (crotch / seat / innerThigh / rearGusset). */
   legRegions: RegionWetCue[];
+  /** Underwear rearGusset / seat cues (anal adjacency + supine seat-up). */
+  underwearRegions: RegionWetCue[];
   /** Bare-skin surface film trail (does not soak in). */
   skinRegions: SkinFilmCue[];
   /** Combined narrative flavor lines (cloth stains + skin runs). */
@@ -1690,24 +2765,30 @@ export interface SoilCues {
   wetness: UnderwearWetnessReport;
 }
 
+function regionWhereLabel(region: ClothSoilRegion): string {
+  if (region === 'seat') return 'seat';
+  if (region === 'innerThigh') return 'inner thigh';
+  if (region === 'rearGusset') return 'rear gusset';
+  if (region === 'hem') return 'hem';
+  if (region === 'crotchCoin') return 'coin blot';
+  if (region === 'crotchPalm') return 'palm blot';
+  if (region === 'crotchPanel') return 'panel';
+  return 'crotch';
+}
+
 function legRegionCues(
   unit: DetailedUnit,
   leg: Item | undefined
 ): RegionWetCue[] {
   if (!leg) return [];
-  const regions: ClothSoilRegion[] = ['crotch', 'seat', 'innerThigh'];
+  const regions: ClothSoilRegion[] = ['crotch', 'seat', 'innerThigh', 'rearGusset'];
   const out: RegionWetCue[] = [];
   for (const region of regions) {
     const score = regionSoilScore(leg, region);
     const size = sizeFromWetScore(score);
     if (size === 'none') continue;
     const rate = growthRateForKey(unit, clothSnapKey('leg', region));
-    const where =
-      region === 'seat'
-        ? 'seat'
-        : region === 'innerThigh'
-          ? 'inner thigh'
-          : 'crotch';
+    const where = regionWhereLabel(region);
     const label = legRegionWetLabel(region, score);
     const narrative =
       region === 'crotch'
@@ -1725,6 +2806,49 @@ function legRegionCues(
       rate,
       rateLabel: growthRateLabel(rate),
       narrative,
+      score,
+    });
+  }
+  return out;
+}
+
+/** Underwear band / rearGusset / seat cues (Phase B bands + anal adjacency). */
+function underwearRegionCues(
+  unit: DetailedUnit,
+  underwear: Item | undefined
+): RegionWetCue[] {
+  if (!underwear) return [];
+  const regions: ClothSoilRegion[] = [
+    'crotchCoin',
+    'crotchPalm',
+    'crotchPanel',
+    'rearGusset',
+    'seat',
+  ];
+  const out: RegionWetCue[] = [];
+  for (const region of regions) {
+    const score = regionSoilScore(underwear, region);
+    const size = sizeFromWetScore(score);
+    if (size === 'none') continue;
+    const rate = growthRateForKey(unit, clothSnapKey('underwear', region));
+    const where = regionWhereLabel(region);
+    const label = legRegionWetLabel(region, score);
+    const sat =
+      isCrotchBandRegion(region) && isRegionSaturated(underwear, region)
+        ? ' · saturated'
+        : '';
+    out.push({
+      region,
+      size,
+      label: `${label}${sat}`,
+      rate,
+      rateLabel: growthRateLabel(rate),
+      narrative: narrateClothStain({
+        where,
+        score,
+        rate,
+        garmentName: underwear.name,
+      }),
       score,
     });
   }
@@ -1823,6 +2947,7 @@ export function deriveSoilCues(
   const wetness = describeUnderwearWetness(unit);
   const posture = opts?.posture ?? 'standing';
   const legRegions = legRegionCues(unit, leg);
+  const underwearRegions = underwearRegionCues(unit, underwear);
   const skinRegions = skinFilmCues(unit, posture);
 
   const pantySemen = soilIntensity(cloth.semen);
@@ -1856,7 +2981,8 @@ export function deriveSoilCues(
   const outerSeep =
     legRegions.length > 0 || legScore >= 4 || legWet >= 3;
 
-  const soiledPanty = pantySemen + pantyBlood + pantyDischarge >= 12;
+  const pantyUrine = soilIntensity(cloth.urine);
+  const soiledPanty = pantySemen + pantyBlood + pantyDischarge + pantyUrine >= 12;
   const soiledPeriodCloth = pantyBlood >= 18;
   const visibleResidue = clothDry >= 15 && clothWet < clothDry;
   const wantsBath =
@@ -1864,6 +2990,7 @@ export function deriveSoilCues(
     clothWet >= 20 ||
     pantyBlood >= 25 ||
     pantySemen >= 22 ||
+    pantyUrine >= 18 ||
     outerSeep ||
     skinRegions.length > 0;
 
@@ -1875,13 +3002,16 @@ export function deriveSoilCues(
   if (wetness.size !== 'none') {
     bits.push(wetness.label);
   }
+  for (const r of underwearRegions) {
+    const where = regionWhereLabel(r.region);
+    const rateBit =
+      r.rate !== 'clearlyEstablished'
+        ? ` (${r.rateLabel})`
+        : ' (established)';
+    bits.push(`${underwear?.name ?? 'panty'} ${where} ${r.label}${rateBit}`);
+  }
   for (const r of legRegions) {
-    const where =
-      r.region === 'seat'
-        ? 'seat'
-        : r.region === 'innerThigh'
-          ? 'inner thigh'
-          : 'crotch';
+    const where = regionWhereLabel(r.region);
     const rateBit =
       r.region !== 'crotch' && r.rate !== 'clearlyEstablished'
         ? ` (${r.rateLabel})`
@@ -1912,6 +3042,7 @@ export function deriveSoilCues(
   if (wantsBath) bits.push('wants a bath');
 
   const narratives = [
+    ...underwearRegions.map((r) => r.narrative).filter(Boolean),
     ...legRegions.map((r) => r.narrative).filter(Boolean),
     ...skinRegions.map((r) => r.narrative).filter(Boolean),
   ];
@@ -1979,6 +3110,7 @@ export function deriveSoilCues(
     wantsBath,
     outerSeep,
     legRegions,
+    underwearRegions,
     skinRegions,
     narratives,
     analVergeWet,
@@ -2038,6 +3170,11 @@ export function advanceFluidSoilDetailed(
     recumbent: postureIsRecumbent(posture),
   }).unit;
   next = accrueMenstrualBlood(next, hours);
+  const water = advanceBodyWater(next, hours);
+  next = water.unit;
+  if (water.overflow01 > 0.02) {
+    next = applySoilToEquippedCloth(next, 'urine', water.overflow01).unit;
+  }
   const drip = accrueArousalWetSpotDripWithPartner(next, hours, {
     encounterArousal: opts?.encounterArousal,
     desireMood01: opts?.desireMood01,
@@ -2048,6 +3185,9 @@ export function advanceFluidSoilDetailed(
   let partner = drip.partner;
   const partnerDrip01 = drip.partnerDrip01;
   next = accrueRetainedSemenLeak(next, hours, { posture, partner });
+  next = advanceAnalPostPlugLeak(next, hours, { posture, partner }).unit;
   next = advanceSkinSurfaceDrip(next, hours, posture);
+  next = advanceSpermTraces(next, hours);
+  next = trySplashConceptionFromTraces(next, hours).unit;
   return { unit: next, partner, partnerDrip01 };
 }

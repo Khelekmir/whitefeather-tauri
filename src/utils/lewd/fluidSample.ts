@@ -22,6 +22,7 @@ import type {
   UnitSubstanceTrace,
 } from '../../types/fluids';
 import type { FluidDischargeEvent, FluidKind } from './fluidDischarge';
+import { normalizeSpermFromId } from './conception';
 
 export type {
   EncounterFluidDeposit,
@@ -42,6 +43,7 @@ export const DEFAULT_FLUID_TRANSFER: Record<FluidSampleKind, number> = {
   semen: 0.4,
   preEjaculate: 0.25,
   femaleEjaculate: 0.4,
+  femaleSquirt: 0.55,
   vaginalSecretion: 0.35,
   saliva: 0.2,
   slugMucin: 0.5,
@@ -71,6 +73,8 @@ export function sampleKindFromDischarge(kind: FluidKind): FluidSampleKind | null
       return 'preEjaculate';
     case 'femaleEjaculate':
       return 'femaleEjaculate';
+    case 'femaleSquirt':
+      return 'femaleSquirt';
     case 'lubricationSurge':
       return 'vaginalSecretion';
     default:
@@ -106,6 +110,7 @@ export function inferFluidDepositLocus(
   if (parts.some((p) => p.includes('vagina'))) return 'vagina';
   if (
     kind === 'femaleEjaculate' ||
+    kind === 'femaleSquirt' ||
     kind === 'vaginalSecretion'
   ) {
     return 'vagina';
@@ -237,10 +242,14 @@ export function createEncounterFluidDeposit(input: {
   const properties =
     input.properties ??
     (input.unit ? stampFluidProperties(input.unit, input.kind) : []);
+  const fromId =
+    input.kind === 'semen' || input.kind === 'preEjaculate'
+      ? normalizeSpermFromId(input.fromId)
+      : input.fromId;
   return {
     id: nextFluidId('fdep'),
     kind: input.kind,
-    fromId: input.fromId,
+    fromId,
     fromSex: input.fromSex,
     volume01: Math.max(0, input.volume01),
     locus,
@@ -273,6 +282,7 @@ export function depositsFromDischarges(input: {
   for (const d of input.discharges) {
     const kind = sampleKindFromDischarge(d.kind);
     if (!kind) continue;
+    if (!(d.volume > 1e-6)) continue;
     // Ambient slick soil events are anonymous cloth intensity — skip unless large.
     if (d.kind === 'lubricationSurge' && d.volume < minVol) continue;
     const unit = input.unitsById[d.fromId];
@@ -332,7 +342,10 @@ export function harvestEncounterDeposit(
   const sample: FluidSample = {
     id: nextFluidId('fsamp'),
     kind: dep.kind,
-    fromId: dep.fromId,
+    fromId:
+      dep.kind === 'semen' || dep.kind === 'preEjaculate'
+        ? normalizeSpermFromId(dep.fromId)
+        : dep.fromId,
     fromSex: dep.fromSex,
     volume01: dep.volume01,
     properties: [...dep.properties],

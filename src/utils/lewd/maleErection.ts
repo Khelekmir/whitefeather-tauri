@@ -7,6 +7,7 @@
 import type { Unit as DetailedUnit } from '../../types/characters';
 import type { ClothingAccessMode } from './clothingAccess';
 import type { LewdChannel } from './lewdChannels';
+import { alcoholErectionCap, alcoholErectionRiseMult } from './alcoholLewdArousal';
 import { LEWD_TUNING as T } from './lewdTuning';
 import {
   getEquippedItem,
@@ -58,13 +59,19 @@ export function erectionBandLabel(band: ErectionBand): string {
 export function erectionTarget01(
   arousal: number,
   edge: number,
-  refractory: boolean
+  refractory: boolean,
+  numb01 = 0
 ): number {
   const M = T.encounter.maleErection;
   if (refractory) return 0;
   const fromArousal = arousalGate01(arousal, M.arousalOnset, M.arousalFull);
   const fromEdge = clamp01(edge / 100) * M.edgeFirmWeight;
-  return clamp01(fromArousal * (1 - M.edgeFirmWeight) + fromArousal * M.edgeFirmWeight + fromEdge);
+  const raw = clamp01(
+    fromArousal * (1 - M.edgeFirmWeight) +
+      fromArousal * M.edgeFirmWeight +
+      fromEdge
+  );
+  return Math.min(raw, alcoholErectionCap(numb01));
 }
 
 /** Integrate erection01 toward target over dt. */
@@ -73,14 +80,15 @@ export function integrateErection01(
   arousal: number,
   edge: number,
   refractory: boolean,
-  dt: number
+  dt: number,
+  numb01 = 0
 ): number {
   const M = T.encounter.maleErection;
   const cur = clamp01(prev);
-  const target = erectionTarget01(arousal, edge, refractory);
+  const target = erectionTarget01(arousal, edge, refractory, numb01);
   const rate =
     target >= cur
-      ? M.risePerSec
+      ? M.risePerSec * alcoholErectionRiseMult(numb01)
       : M.fallPerSec * (refractory ? M.refractoryFallMult : 1);
   if (dt <= 0) return cur;
   const step = rate * dt;

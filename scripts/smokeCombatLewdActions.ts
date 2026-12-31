@@ -12,6 +12,7 @@ import {
   shiftDegreesRemoved,
   shiftTargetOptions,
   stripCostSeconds,
+  touchActionAllowedForIntent,
   touchActionsForTool,
 } from '../src/data/combat/combatLewdActions.ts';
 import { getDetailedCharacter } from '../src/data/detailedPlaceholderCharacters.ts';
@@ -59,6 +60,38 @@ assert(
   'hk rear'
 );
 assert(touchActionsForTool('penis').every((a) => !/oral|vaginal|anal/i.test(a.id)), 'penis touch non-penetrative ids');
+assert(
+  touchActionsForTool('penis', 'pinSupine').some((a) => a.id === 'intercrural'),
+  'intercrural on face-up'
+);
+assert(
+  touchActionsForTool('penis', 'pinProne').some((a) => a.id === 'intercrural'),
+  'intercrural on face-down'
+);
+assert(
+  touchActionsForTool('penis', 'handsKneesRear').some(
+    (a) => a.id === 'intercrural'
+  ),
+  'intercrural on hands & knees'
+);
+assert(
+  !touchActionsForTool('penis', 'standingPinFront').some(
+    (a) => a.id === 'intercrural'
+  ),
+  'no intercrural standing front'
+);
+assert(
+  !touchActionsForTool('penis', 'kneelingOral').some(
+    (a) => a.id === 'intercrural'
+  ),
+  'no intercrural kneeling oral'
+);
+assert(
+  touchActionAllowedForIntent('intercrural', 'pinSupine') &&
+    touchActionAllowedForIntent('intercrural', 'pinProne') &&
+    touchActionAllowedForIntent('intercrural', 'handsKneesRear'),
+  'intercrural intent gate'
+);
 assert(
   penetrateModesForAggressorSex('F').some((m) => m.id === 'sheathe'),
   '♀ sheathe'

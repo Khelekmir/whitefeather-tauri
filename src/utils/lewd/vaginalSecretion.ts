@@ -8,6 +8,7 @@ import {
   bodilyStateFromHormones,
   type CycleBodilyState,
 } from './cycleBodilyState';
+import { alcoholLewdShape, alcoholSecretionMult } from './alcoholLewdArousal';
 import { LEWD_TUNING as T } from './lewdTuning';
 import { addOrificeSlickLayer, type OrificeSlickById } from './orificeSlick';
 import { hormonesForUnit } from './ovulationCycle';
@@ -106,12 +107,18 @@ export function accrueVaginalSecretion(
     : S.nonGenitalSecreteMult;
   const q = clamp01(input.beatQuality01 ?? 0.7);
   const qualityMult = 0.85 + 0.3 * q;
+  const personal =
+    input.unit.lewdStats.static.eroticFluidTraits?.arousalSecretionMult;
+  const personalMult =
+    personal != null && personal > 0 ? personal : 1;
   const ratePerSec =
     S.baseSecretePerSec *
     bodily.lubricationRate01 *
     gate01 *
     contactMult *
-    qualityMult;
+    qualityMult *
+    personalMult *
+    alcoholSecretionMult(alcoholLewdShape(input.unit).numb01);
   const produced01 = ratePerSec * hold;
   if (produced01 < 0.0005) {
     return {
@@ -168,8 +175,16 @@ export function accrueLustSecretionTrickle(
   if (!body) return { unit, produced01: 0, cloth01: 0 };
 
   const lust01 = clamp01(lust / 100);
+  const personal =
+    unit.lewdStats.static.eroticFluidTraits?.arousalSecretionMult;
+  const personalMult =
+    personal != null && personal > 0 ? personal : 1;
   const produced01 =
-    S.lustTricklePerHourAtCap * lust01 * body.lubricationRate01 * hours;
+    S.lustTricklePerHourAtCap *
+    lust01 *
+    body.lubricationRate01 *
+    personalMult *
+    hours;
   if (produced01 < 0.002) return { unit, produced01: 0, cloth01: 0 };
 
   const orifice01 = produced01 * S.orificeRetainShare;

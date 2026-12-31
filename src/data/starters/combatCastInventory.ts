@@ -23,7 +23,9 @@ export type CombatCastId =
   | 'unit_erk'
   | 'unit_lucy'
   | 'unit_blackfang_shaman_m'
-  | 'unit_blackfang_shaman_f';
+  | 'unit_blackfang_shaman_f'
+  | 'unit_merc_cold'
+  | 'unit_merc_deny';
 
 type SlotTemplateMap = Partial<Record<ItemSlot, string>>;
 
@@ -242,6 +244,33 @@ const STARTER_LOADOUTS: Record<CombatCastId, SlotTemplateMap> = {
     foot: 'soft-leather-shoes',
     mainhand: 'flux-tome',
   },
+  // Cold / methodical cruel ♂ mercenary — light mail, 1H blade (combat-lewd cruel tester).
+  unit_merc_cold: {
+    head: 'linen-headband',
+    back: 'wool-cloak-medium',
+    chest: 'iron-chain-hauberk',
+    shirt: 'linen-tunic',
+    undershirt: 'male-linen-undershirt',
+    hand: 'leather-gloves',
+    waist: 'leather-belt',
+    underwear: 'linen-underwear',
+    leg: 'wool-pants',
+    foot: 'leather-boots',
+    mainhand: 'mercenary-blade',
+  },
+  // Teasing deny-sadist ♀ mercenary — soft travel kit, 1H blade (deny-style tester).
+  unit_merc_deny: {
+    head: 'linen-headband',
+    back: 'wool-cloak-small',
+    shirt: 'linen-tunic-sand',
+    undershirt: 'cotton-chemise',
+    hand: 'doeskin-gloves',
+    waist: 'linen-sash',
+    underwear: 'cotton-underwear',
+    leg: 'doeskin-wool-pants',
+    foot: 'soft-leather-shoes',
+    mainhand: 'mercenary-blade',
+  },
 };
 
 /**
@@ -379,6 +408,25 @@ const STARTER_WEAR: Record<CombatCastId, SlotWearMap> = {
     hand: 0.88,
     mainhand: 0.8,
   },
+  // Hired steel — maintained blade, road-worn boots and mail.
+  unit_merc_cold: {
+    foot: 0.74,
+    hand: 0.82,
+    chest: 0.86,
+    mainhand: 0.8,
+    leg: 0.84,
+    shirt: 0.88,
+    back: 0.9,
+  },
+  // Light company kit — soft layers dusty, blade kept sharp for show.
+  unit_merc_deny: {
+    foot: 0.78,
+    hand: 0.88,
+    mainhand: 0.84,
+    leg: 0.86,
+    shirt: 0.9,
+    back: 0.92,
+  },
 };
 
 export interface CharacterInventoryKit {
@@ -515,6 +563,8 @@ export const COMBAT_CAST_INVENTORIES: Record<CombatCastId, CharacterInventoryKit
   unit_lucy: buildKit('unit_lucy'),
   unit_blackfang_shaman_m: buildKit('unit_blackfang_shaman_m'),
   unit_blackfang_shaman_f: buildKit('unit_blackfang_shaman_f'),
+  unit_merc_cold: buildKit('unit_merc_cold'),
+  unit_merc_deny: buildKit('unit_merc_deny'),
 };
 
 /** Flat bank of every starter instance (for lookup by id). */

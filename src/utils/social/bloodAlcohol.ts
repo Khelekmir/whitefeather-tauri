@@ -11,6 +11,7 @@ import type {
   Unit as DetailedUnit,
 } from '../../types/characters';
 import { BAC_TUNING, type IntoxicationStageId } from './bacTuning';
+import { swallowDrinkVolume } from '../lewd/bladderFill';
 import { roundToThousandths } from '../combat/penalties';
 
 const T = BAC_TUNING;
@@ -246,20 +247,37 @@ export function applyDrinkPortion(
   };
 }
 
+/** Ethanol on the social sheet, drink-water on the bladder gut. */
+function commitPortion(
+  unit: DetailedUnit,
+  portion: ReturnType<typeof applyDrinkPortion>
+): DetailedUnit {
+  return swallowDrinkVolume(
+    {
+      ...unit,
+      socialStats: { ...unit.socialStats, dynamic: portion.dynamic },
+    },
+    portion.volumeMl
+  );
+}
+
 /** Full serving swallowed at once into gut (+ tiny immediate). */
 export function applyDrink(
   unit: DetailedUnit,
   drink: AlcoholDrink,
   absorbFraction = T.absorbFraction
 ): {
+  unit: DetailedUnit;
   dynamic: SocialDynamic;
   deltaBac: number;
   ethanolG: number;
   gutAddedG: number;
 } {
   const r = applyDrinkPortion(unit, drink, drink.volumeMl, absorbFraction);
+  const next = commitPortion(unit, r);
   return {
-    dynamic: r.dynamic,
+    unit: next,
+    dynamic: next.socialStats.dynamic,
     deltaBac: r.deltaBac,
     ethanolG: r.ethanolG,
     gutAddedG: r.gutAddedG,
@@ -285,14 +303,12 @@ export function sipFromHeld(
   const want = T.sipActionMl[action];
   const consumedMl = Math.min(held.remainingMl, want);
   const portion = applyDrinkPortion(unit, held.drink, consumedMl);
+  const watered = commitPortion(unit, portion);
   const remainingMl = roundToThousandths(held.remainingMl - consumedMl);
   const nextHeld: HeldDrink | null =
     remainingMl <= 0.05 ? null : { ...held, remainingMl };
   return {
-    unit: {
-      ...unit,
-      socialStats: { ...unit.socialStats, dynamic: portion.dynamic },
-    },
+    unit: watered,
     held: nextHeld,
     consumedMl,
     deltaBac: portion.deltaBac,
@@ -303,9 +319,10 @@ export function sipFromHeld(
 
 /**
  * Advance time:
- * 1) Optionally swallow more from held drink → gut (+ tiny immediate BAC)
- * 2) Absorb gut → BAC (first-order, pace-scaled ka)
+ * 1) Optionally swallow more from held drink → ethanol gut, plus the water in the cup
+ * 2) Absorb gut ethanol → BAC (first-order, pace-scaled ka)
  * 3) Metabolize BAC
+ * Bladder fill reads that BAC on the body-water pass. This tick does not run it.
  */
 export function tickDrinking(
   unit: DetailedUnit,
@@ -340,10 +357,7 @@ export function tickDrinking(
     deltaBacImmediate = portion.deltaBac;
     ethanolSwallowedG = portion.ethanolG;
     gutAddedG = portion.gutAddedG;
-    nextUnit = {
-      ...nextUnit,
-      socialStats: { ...nextUnit.socialStats, dynamic: portion.dynamic },
-    };
+    nextUnit = commitPortion(nextUnit, portion);
     const remainingMl = roundToThousandths(held.remainingMl - consumedMl);
     nextHeld = remainingMl <= 0.05 ? null : { ...held, remainingMl };
   }

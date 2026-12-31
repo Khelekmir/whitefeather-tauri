@@ -78,6 +78,7 @@ assert(
   intent.family === 'strip' ||
     intent.family === 'prep' ||
     intent.family === 'touch' ||
+    intent.family === 'approach' ||
     intent.family === 'penetrate' ||
     intent.family === 'hit' ||
     intent.family === 'shift' ||

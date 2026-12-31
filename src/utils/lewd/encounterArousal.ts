@@ -8,6 +8,16 @@ import {
   type BondSnapshot,
 } from './intimacyBond';
 import { integrateErection01 } from './maleErection';
+import {
+  alcoholEdgeMult,
+  alcoholLewdShape,
+  alcoholPhysioMult,
+  alcoholPsychGainMult,
+} from './alcoholLewdArousal';
+import {
+  humiliationPsychMult,
+  restraintArousalMult,
+} from './dispositionLewd';
 import { LEWD_TUNING as T } from './lewdTuning';
 
 /**
@@ -96,6 +106,15 @@ export interface EncounterArousalState {
   techniquePracticeGranted?: Partial<Record<string, boolean>>;
   /** Anal coax-trust credit already granted this encounter (max 1). */
   coaxTrustGranted?: Partial<Record<'anal', boolean>>;
+  /**
+   * Seconds of genital/anal attentive focus this encounter (hybrid wet/squirt).
+   * Accrues on beats that touch attentive loci.
+   */
+  attentiveFocusSeconds?: number;
+  /**
+   * True after a squirt peak was emitted (Set C: one ceremonial squirt / scene).
+   */
+  squirtPeakSpent?: boolean;
 }
 
 export interface EncounterArousalUpdate {
@@ -149,6 +168,11 @@ export interface EncounterArousalUpdate {
    * Omit → thirst uses Desire / desireHeat from bond only.
    */
   lust?: number;
+  /**
+   * When set, disposition scales arousal climb (restraint) and violation
+   * psych (pride + composure). Omit → both mults stay 1.
+   */
+  dispositionUnit?: import('../../types/characters').Unit;
 }
 
 /** Psych continuum bands for Lab / prose. */
@@ -473,6 +497,20 @@ export function climaxArousalSettlingForSex(sex?: Sex): ClimaxArousalSettling {
  * Post-climax meter arousal: drop from tip level, floored by rising afterglow.
  * ♂ sharp drop; ♀ mild dip + high floor (heat stays warm–hot).
  */
+/**
+ * Soft-genital hold: tipPush above tipPushSoftRef raises the edge floor needed
+ * before this beat can tip. Firm clit (~push 4) needs ~E51; soft hold (~push≤1.7)
+ * keeps the base minEdge so edge can climb until tipReq clears.
+ */
+export function effectiveClimaxMinEdge(tipPush: number): number {
+  const Tip = T.encounter.climaxTip;
+  const above = Math.max(0, tipPush - Tip.tipPushSoftRef);
+  return Math.min(
+    Tip.minEdgeCap,
+    Tip.minEdge + above * Tip.minEdgePerTipPushAboveSoft
+  );
+}
+
 export function climaxArousalAfterSettling(
   arousalAtTip: number,
   priorClimaxCount: number,
@@ -613,10 +651,23 @@ export function updateEncounterArousal(
   const painShare = Math.max(0, update.painPsychShare ?? 0);
   const overstepPsychBoost = Math.max(0, update.overstepPsychBoost ?? 1);
 
+  const dispositionPsych = update.dispositionUnit
+    ? humiliationPsychMult(update.dispositionUnit)
+    : 1;
+  const dispositionArousal = update.dispositionUnit
+    ? restraintArousalMult(update.dispositionUnit)
+    : 1;
+  const alcohol = update.dispositionUnit
+    ? alcoholLewdShape(update.dispositionUnit)
+    : null;
+  const warmth = alcohol?.warmth01 ?? 0;
+  const numb = alcohol?.numb01 ?? 0;
+
   if (update.violation) {
     const violScale = Math.max(0.05, dt / T.defaultHoldSeconds);
     discomfortPsych = clamp100(
-      discomfortPsych + E.discomfortViolationFlat * violScale
+      discomfortPsych +
+        E.discomfortViolationFlat * violScale * dispositionPsych
     );
   }
 
@@ -742,12 +793,14 @@ export function updateEncounterArousal(
     0.52 + 0.48 * noveltyBonusScale01(erogenous, thirstForPush);
 
   const arousalPush =
-    (E.arousalPsychGainPerSec * psychQ + E.arousalPhysioGainPerSec * physioQ) *
+    (E.arousalPsychGainPerSec * psychQ * alcoholPsychGainMult(warmth) +
+      E.arousalPhysioGainPerSec * physioQ * alcoholPhysioMult(numb)) *
     physDamp *
     effectiveGainMult *
     hormoneGainMult *
     maleArousalMult *
-    innocentPushScale;
+    innocentPushScale *
+    dispositionArousal;
 
   // Lover-coax can keep a gain floor through overwhelm while only partially
   // suppressing decay — climb first, then residual decay (net).
@@ -808,6 +861,7 @@ export function updateEncounterArousal(
     rawEdgePush =
       E.edgeGainPerSec *
       physioQ *
+      alcoholEdgeMult(numb) *
       edgeRankGate *
       physDamp *
       effectiveGainMult *
@@ -830,23 +884,41 @@ export function updateEncounterArousal(
   const a01 = arousal / 100;
   // Use pre-push edge for tip requirement shrink + minEdge gate.
   const e01 = edgeBeforePush / 100;
-  const tipEase = Math.min(
-    Tip.tipReqEaseCap,
-    climaxCount * Tip.tipReqEasePerPrior
-  );
+  const isFemale = update.sex === 'F';
+  // ♂ / default: prior climaxes ease tipReq. ♀: harden so chains need coax.
+  const tipReqPriorMult = isFemale
+    ? 1 +
+      Math.min(
+        Tip.femaleTipReqHardenCap,
+        climaxCount * Tip.femaleTipReqHardenPerPrior
+      )
+    : 1 -
+      Math.min(Tip.tipReqEaseCap, climaxCount * Tip.tipReqEasePerPrior);
   const tipRequirement = Math.max(
     Tip.tipReqFloor,
     Tip.tipReqBase *
       (1 - Tip.arousalWeight * a01) *
       (1 - Tip.edgeWeight * e01) *
-      (1 - tipEase)
+      tipReqPriorMult
   );
+  // Soft genital hold: large tipPush needs more edge already built.
+  let minEdgeEffective = effectiveClimaxMinEdge(rawEdgePush);
+  if (isFemale && climaxCount > 0) {
+    minEdgeEffective += Math.min(
+      Tip.femaleMinEdgePerPriorCap,
+      climaxCount * Tip.femaleMinEdgePerPrior
+    );
+  }
+  // ♀: no tip while hypersens window is live (coax / rebuild beat).
+  const femalePostOrgasmTipBlock =
+    isFemale && Tip.femaleTipBlockDuringPostOrgasm && inOrgasmWindow;
 
   if (
     !refractory &&
+    !femalePostOrgasmTipBlock &&
     psychResp.tipAllowed &&
     arousal >= E.edgeArousalFloor &&
-    edgeBeforePush >= Tip.minEdge &&
+    edgeBeforePush >= minEdgeEffective &&
     rawEdgePush >= tipRequirement
   ) {
     climaxed = true;
@@ -899,7 +971,8 @@ export function updateEncounterArousal(
       arousal,
       edge,
       refractoryNow,
-      dt
+      dt,
+      numb
     );
   } else {
     erection01 = 0;

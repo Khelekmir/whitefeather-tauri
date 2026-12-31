@@ -19,6 +19,7 @@ import {
   resolveForcePostureAccommodate,
 } from '../src/utils/combat/forcePosture.ts';
 import { buildSubdueHold } from '../src/utils/combat/subdueHold.ts';
+import { COMBAT_TUNING } from '../src/utils/combat/combatTuning.ts';
 import { createEncounterArousalState } from '../src/utils/lewd/encounterArousal.ts';
 import type { BondSnapshot } from '../src/utils/lewd/intimacyBond.ts';
 
@@ -108,17 +109,47 @@ assert(
 );
 
 console.log('— resolve path: long penetrate split meters accumulate —');
-const hold = buildSubdueHold(sain, amb, 'chest');
+function exposeForPenetrate(f: ReturnType<typeof fighter>) {
+  const next = structuredClone(f);
+  for (const slot of ['underwear', 'leg', 'shirt', 'undershirt'] as const) {
+    const id = next.unit.equipment?.[slot];
+    if (!id || !next.itemsById[id]) continue;
+    const item = next.itemsById[id];
+    item.garmentState = {
+      ...(item.garmentState ?? {}),
+      macros: {
+        ...(item.garmentState?.macros ?? {}),
+        crotchAside: true,
+        hemRaised: true,
+        pulledDown: true,
+      },
+      displace: {
+        ...(item.garmentState?.displace ?? {}),
+        groin: 0.9,
+        anus: 0.9,
+      },
+    };
+    next.itemsById[id] = item;
+  }
+  return next;
+}
+const ambOpen = exposeForPenetrate(amb);
+const hold = buildSubdueHold(sain, ambOpen, 'chest');
 const attempt = beginForcePostureAttempt({
   aggressor: sain,
-  victim: amb,
+  victim: ambOpen,
   aggressorSide: 'right',
   victimSide: 'left',
   intent: 'standingPinFront',
   hold,
 });
 const resolve = resolveForcePostureAccommodate(attempt);
-let session = createCombatLewdSession({ attempt, resolve, victim: amb });
+let session = createCombatLewdSession({
+  attempt,
+  resolve,
+  victim: ambOpen,
+  aggressorGenitalExposed: true,
+});
 const longPen: CombatLewdPendingIntent = {
   family: 'penetrate',
   mode: 'vaginal',
@@ -128,13 +159,16 @@ const longPen: CombatLewdPendingIntent = {
   costSeconds: 10,
 };
 session = telegraphCombatLewdIntent(session, longPen);
+// rng→0: penetrator tolerates dry so mid-act split is not aborted by friction revert.
+const tolerateDry = () => 0;
 const first = resolveCombatLewdAccommodate({
   session,
   aggressor: sain,
-  victim: amb,
+  victim: ambOpen,
   remainingSeconds: 10,
   bond: trusted,
   trustedAccommodateArousal: true,
+  rng: tolerateDry,
 });
 assert(first.retelegraphed, 'split');
 assert(first.session.victimArousal.arousal > 0, 'first A');
@@ -144,10 +178,11 @@ const e1 = first.session.victimArousal.edge;
 const second = resolveCombatLewdAccommodate({
   session: first.session,
   aggressor: sain,
-  victim: amb,
+  victim: ambOpen,
   remainingSeconds: first.remainingSeconds,
   bond: trusted,
   trustedAccommodateArousal: true,
+  rng: tolerateDry,
 });
 assert(!second.retelegraphed, 'finished');
 assert(
@@ -163,7 +198,12 @@ assert(second.session.aggressorArousal.arousal > 0, 'aggr A final');
 
 // One-shot full 10s should be in the same ballpark as split sum (not exact).
 const oneShotSession = telegraphCombatLewdIntent(
-  createCombatLewdSession({ attempt, resolve, victim: amb }),
+  createCombatLewdSession({
+    attempt,
+    resolve,
+    victim: ambOpen,
+    aggressorGenitalExposed: true,
+  }),
   longPen
 );
 // Force no-split by clearing mark after telegraph
@@ -175,16 +215,20 @@ const noSplit = {
 const full = resolveCombatLewdAccommodate({
   session: noSplit,
   aggressor: sain,
-  victim: amb,
+  victim: ambOpen,
   remainingSeconds: 12,
   bond: trusted,
   trustedAccommodateArousal: true,
+  rng: tolerateDry,
 });
 const splitTotal = second.session.victimArousal.arousal;
 const fullA = full.session.victimArousal.arousal;
+// Split path Accommodate twice (mid-act + finish) → one extra trusted bump vs one-shot.
+const splitComparable =
+  splitTotal - COMBAT_TUNING.combatLewd.accommodateTrustedArousal;
 assert(
-  Math.abs(splitTotal - fullA) / Math.max(8, fullA) < 0.35,
-  `split≈full A ${splitTotal.toFixed(1)} vs ${fullA.toFixed(1)}`
+  Math.abs(splitComparable - fullA) / Math.max(8, fullA) < 0.35,
+  `split≈full A ${splitTotal.toFixed(1)} (adj ${splitComparable.toFixed(1)}) vs ${fullA.toFixed(1)}`
 );
 
 console.log(

@@ -37,6 +37,12 @@ export const LONG_TERM_RELATIONSHIP_AXES = [
     blurb: 'Standing romantic / sexual interest in them',
   },
   {
+    id: 'intimacy',
+    label: 'Intimacy',
+    blurb:
+      'Sexual / emotional openness with them — gates lewd depth separately from general trust',
+  },
+  {
     id: 'fear',
     label: 'Fear',
     blurb: 'Threat they pose to me (capture / power — mostly future writers)',
@@ -94,6 +100,11 @@ export const SHORT_TERM_RELATIONSHIP_AXES = [
     label: 'Guilt',
     blurb: 'Over another partner when acting romantically elsewhere',
   },
+  {
+    id: 'threat',
+    label: 'Threat',
+    blurb: 'They scared or hurt me just now — directed scare residual',
+  },
 ] as const;
 
 export type LongTermRelationshipId = (typeof LONG_TERM_RELATIONSHIP_AXES)[number]['id'];
@@ -117,6 +128,7 @@ export function defaultLongTermScores(): LongTermScores {
     affection: 40,
     familiarity: 15,
     desire: 0,
+    intimacy: 0,
     fear: 5,
     obligation: 0,
     rivalry: 0,
@@ -134,7 +146,27 @@ export function defaultShortTermScores(): ShortTermScores {
     suspicion: 0,
     desireHeat: 0,
     guilt: 0,
+    threat: 0,
   };
+}
+
+/** Fill missing axis keys on older edges (additive catalog growth). */
+export function normalizeDirectedRelationship(
+  edge: DirectedRelationship
+): DirectedRelationship {
+  const ltDefaults = defaultLongTermScores();
+  const stDefaults = defaultShortTermScores();
+  const longTerm = { ...ltDefaults, ...edge.longTerm };
+  const shortTerm = { ...stDefaults, ...edge.shortTerm };
+  let changed = false;
+  for (const axis of LONG_TERM_RELATIONSHIP_AXES) {
+    if (edge.longTerm[axis.id] == null) changed = true;
+  }
+  for (const axis of SHORT_TERM_RELATIONSHIP_AXES) {
+    if (edge.shortTerm[axis.id] == null) changed = true;
+  }
+  if (!changed) return edge;
+  return { ...edge, longTerm, shortTerm };
 }
 
 export function defaultDirectedRelationship(

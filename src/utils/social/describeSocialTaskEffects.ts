@@ -28,6 +28,46 @@ function mutationBlurb(
       }`;
     case 'tendWounds':
       return `${nameOf(mut.healerId)} dresses wounds on ${nameOf(mut.patientId)}`;
+    case 'emptyBladder':
+      return `${nameOf(mut.unitId)}: steps away to relieve themself`;
+    case 'emptyBowel':
+      return `${nameOf(mut.unitId)}: steps farther off`;
+    case 'startleLeak':
+      return `${nameOf(mut.unitId)}: a startle may make them leak`;
+    case 'drinkClean':
+      return `${nameOf(mut.unitId)}: drinks clean water`;
+    case 'drinkUnsafe':
+      return `${nameOf(mut.unitId)}: drinks unsafe water`;
+    case 'easeGut':
+      return `${nameOf(mut.unitId)}: rests off the gut sickness`;
+    case 'buyProvisions':
+      return 'Buys road rations for the pack';
+    case 'tavernSupper':
+      return 'Stops at a tavern for the company';
+    case 'houseTable':
+      return 'Takes supper at a private house';
+    case 'estateTable':
+      return 'Dines at an estate';
+    case 'forageSupplies':
+      return 'Forages into the larder';
+    case 'huntGame':
+      return 'Hunts for the larder';
+    case 'snareGame':
+      return 'Checks the snares';
+    case 'trapGame':
+      return 'Walks the trap line';
+    case 'cookSharedMeal':
+      return 'A known recipe from the pack';
+    case 'startCampfire':
+      return 'Tries to light a fire';
+    case 'sitMeal':
+      return 'They sit down to eat';
+    case 'shareSweet':
+      return 'A sweet is passed around';
+    case 'offerFavorite':
+      return `${nameOf(mut.fromId)} offers a favorite to ${nameOf(mut.toId)}`;
+    case 'savePortion':
+      return `${nameOf(mut.fromId)} sets a plate aside for ${nameOf(mut.toId)}`;
     default:
       return null;
   }
@@ -186,7 +226,15 @@ export function describeSocialTaskEffects(
   for (const mut of plan.completion.mutations) {
     const line = mutationBlurb(mut, nameOf);
     if (!line) continue;
-    if (mut.type === 'launderUnderwear' || mut.type === 'batheClearSkin') {
+    if (
+      mut.type === 'launderUnderwear' ||
+      mut.type === 'batheClearSkin' ||
+      mut.type === 'emptyBladder' ||
+      mut.type === 'startleLeak' ||
+      mut.type === 'drinkClean' ||
+      mut.type === 'drinkUnsafe' ||
+      mut.type === 'easeGut'
+    ) {
       ensure(mut.unitId).mutations.push(line.replace(/^[^:]+:\s*/, ''));
     } else if (mut.type === 'tendWounds') {
       ensure(mut.healerId).mutations.push(
@@ -194,6 +242,61 @@ export function describeSocialTaskEffects(
       );
       ensure(mut.patientId).mutations.push(
         `wounds dressed by ${nameOf(mut.healerId)}`
+      );
+    } else if (
+      mut.type === 'buyProvisions' ||
+      mut.type === 'tavernSupper' ||
+      mut.type === 'houseTable' ||
+      mut.type === 'estateTable' ||
+      mut.type === 'forageSupplies' ||
+      mut.type === 'huntGame' ||
+      mut.type === 'snareGame' ||
+      mut.type === 'trapGame'
+    ) {
+      const short =
+        mut.type === 'buyProvisions'
+          ? 'buys road rations for the pack'
+          : mut.type === 'tavernSupper'
+            ? 'stops at a tavern for the company'
+            : mut.type === 'houseTable'
+              ? 'takes supper at a private house'
+              : mut.type === 'estateTable'
+                ? 'dines at an estate'
+                : mut.type === 'forageSupplies'
+                  ? 'forages into the pack'
+                  : mut.type === 'huntGame'
+                    ? 'hunts for the pack'
+                    : mut.type === 'snareGame'
+                      ? 'checks the snares'
+                      : 'walks the trap line';
+      for (const u of participants) ensure(u.id).mutations.push(short);
+    } else if (
+      mut.type === 'cookSharedMeal' ||
+      mut.type === 'sitMeal' ||
+      mut.type === 'shareSweet'
+    ) {
+      const short =
+        mut.type === 'cookSharedMeal'
+          ? 'cooks and serves the pot'
+          : mut.type === 'sitMeal'
+            ? 'sits down to eat'
+            : 'shares a sweet';
+      for (const id of mut.unitIds) ensure(id).mutations.push(short);
+    } else if (mut.type === 'startCampfire') {
+      ensure(mut.unitId).mutations.push('tries to light a fire');
+    } else if (mut.type === 'offerFavorite') {
+      ensure(mut.fromId).mutations.push(
+        `offers a favorite to ${nameOf(mut.toId)}`
+      );
+      ensure(mut.toId).mutations.push(
+        `a favorite from ${nameOf(mut.fromId)}`
+      );
+    } else if (mut.type === 'savePortion') {
+      ensure(mut.fromId).mutations.push(
+        `sets a plate aside for ${nameOf(mut.toId)}`
+      );
+      ensure(mut.toId).mutations.push(
+        `a plate set aside by ${nameOf(mut.fromId)}`
       );
     }
   }

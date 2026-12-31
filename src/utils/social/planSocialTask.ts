@@ -71,8 +71,83 @@ function attachLogistics(
     case 'share_watch':
       plan.completion.flags.push('shared_watch');
       break;
-    case 'cook_meal':
+    case 'cook_meal': {
       plan.completion.flags.push('cooked_meal');
+      const unitIds = [primary.id];
+      if (partner) unitIds.push(partner.id);
+      plan.completion.mutations.push({ type: 'cookSharedMeal', unitIds });
+      break;
+    }
+    case 'start_fire': {
+      plan.completion.flags.push('campfire_attempt');
+      plan.completion.mutations.push({ type: 'startCampfire', unitId: primary.id });
+      break;
+    }
+    case 'forage_food':
+      plan.completion.flags.push('forage_food');
+      plan.completion.mutations.push({ type: 'forageSupplies' });
+      break;
+    case 'hunt_game':
+      plan.completion.flags.push('hunt_game');
+      plan.completion.mutations.push({ type: 'huntGame' });
+      break;
+    case 'set_snares':
+      plan.completion.flags.push('set_snares');
+      plan.completion.mutations.push({ type: 'snareGame' });
+      break;
+    case 'run_trapline':
+      plan.completion.flags.push('run_trapline');
+      plan.completion.mutations.push({ type: 'trapGame' });
+      break;
+    case 'save_portion':
+      plan.completion.flags.push('save_portion');
+      if (partner) {
+        plan.completion.mutations.push({
+          type: 'savePortion',
+          fromId: primary.id,
+          toId: partner.id,
+        });
+      }
+      break;
+    case 'buy_provisions':
+      plan.completion.flags.push('bought_provisions');
+      plan.completion.mutations.push({ type: 'buyProvisions' });
+      break;
+    case 'tavern_supper':
+      plan.completion.flags.push('tavern_supper');
+      plan.completion.mutations.push({ type: 'tavernSupper' });
+      break;
+    case 'house_table':
+      plan.completion.flags.push('house_table');
+      plan.completion.mutations.push({ type: 'houseTable' });
+      break;
+    case 'estate_table':
+      plan.completion.flags.push('estate_table');
+      plan.completion.mutations.push({ type: 'estateTable' });
+      break;
+    case 'sit_meal': {
+      plan.completion.flags.push('sat_meal');
+      const unitIds = [primary.id];
+      if (partner) unitIds.push(partner.id);
+      plan.completion.mutations.push({ type: 'sitMeal', unitIds });
+      break;
+    }
+    case 'share_sweet': {
+      plan.completion.flags.push('shared_sweet');
+      const unitIds = [primary.id];
+      if (partner) unitIds.push(partner.id);
+      plan.completion.mutations.push({ type: 'shareSweet', unitIds });
+      break;
+    }
+    case 'offer_favorite':
+      plan.completion.flags.push('offered_favorite');
+      if (partner) {
+        plan.completion.mutations.push({
+          type: 'offerFavorite',
+          fromId: primary.id,
+          toId: partner.id,
+        });
+      }
       break;
     case 'do_laundry':
       plan.completion.flags.push('laundered');
@@ -113,6 +188,54 @@ function attachLogistics(
           patientId: partner.id,
         });
       }
+      break;
+    case 'relieve_self':
+      plan.completion.flags.push('relieved');
+      plan.completion.mutations.push({
+        type: 'emptyBladder',
+        unitId: primary.id,
+      });
+      break;
+    case 'step_farther_off':
+      plan.completion.flags.push('stepped_farther');
+      plan.completion.mutations.push({
+        type: 'emptyBowel',
+        unitId: primary.id,
+      });
+      break;
+    case 'sudden_startle':
+      plan.completion.flags.push('startled');
+      plan.completion.mutations.push({
+        type: 'startleLeak',
+        unitId: primary.id,
+      });
+      break;
+    case 'draw_water':
+      plan.completion.flags.push('drew_water');
+      plan.completion.mutations.push({
+        type: 'drinkClean',
+        unitId: primary.id,
+      });
+      if (partner) {
+        plan.completion.mutations.push({
+          type: 'drinkClean',
+          unitId: partner.id,
+        });
+      }
+      break;
+    case 'drink_unsafe_water':
+      plan.completion.flags.push('drank_unsafe');
+      plan.completion.mutations.push({
+        type: 'drinkUnsafe',
+        unitId: primary.id,
+      });
+      break;
+    case 'rest_through_sickness':
+      plan.completion.flags.push('rested_gut');
+      plan.completion.mutations.push({
+        type: 'easeGut',
+        unitId: primary.id,
+      });
       break;
     default:
       // Feel-only expansion rows — id flag, no special mutations.

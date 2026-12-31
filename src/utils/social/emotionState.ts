@@ -67,7 +67,26 @@ export const EMOTION_STATE_TUNING = {
   /** Salience for tells / UI (align with embarrassment intensifier min). */
   salientMin: 8,
   max: 100,
+  /**
+   * Arousal soft-floor from standing lust climate.
+   * Lust below lustFloor → no underwrite; at lust 100 → floorMax.
+   * Drift may not decay arousal below this; floor may raise idle arousal toward it.
+   */
+  arousalSoftFloor: {
+    lustFloor: 18,
+    floorMax: 18,
+  },
 } as const;
+
+/** Standing lust (0–100) → minimum weather arousal that Pass Time should hold. */
+export function arousalSoftFloorFromLust(lust0to100: number): number {
+  const lust = Math.max(0, Math.min(100, lust0to100));
+  const { lustFloor, floorMax } = EMOTION_STATE_TUNING.arousalSoftFloor;
+  if (lust < lustFloor) return 0;
+  const t = (lust - lustFloor) / Math.max(1, 100 - lustFloor);
+  const floor = t * floorMax;
+  return floor <= EMOTION_STATE_TUNING.snapEpsilon ? 0 : floor;
+}
 
 function clampEmotion(n: number): number {
   return Math.max(0, Math.min(EMOTION_STATE_TUNING.max, n));
@@ -286,11 +305,25 @@ export function driftEmotions(
     pressureTotals.set(id, total0 + delta);
   };
 
+  const lustClimate = readPersonalizedValue(unit, 'lust');
+  const arousalFloor = arousalSoftFloorFromLust(lustClimate);
+
   for (const row of UNIT_EMOTIONS) {
     const from = scores[row.id] ?? 0;
-    if (from <= 0) continue;
-    const to = decayTowardZero(from, hours);
-    const faded = from - to;
+    let to: number;
+    if (row.id === 'arousal') {
+      // Soft-floor: decay toward floor (not always to 0); may raise idle toward floor.
+      const decayed = from > 0 ? decayTowardZero(from, hours) : 0;
+      to = Math.max(decayed, arousalFloor);
+      if (to <= T.snapEpsilon) to = 0;
+    } else {
+      if (from <= 0) continue;
+      to = decayTowardZero(from, hours);
+    }
+    if (row.id !== 'arousal' && from <= 0 && to <= 0) continue;
+    if (row.id === 'arousal' && from <= 0 && to <= 0) continue;
+
+    const faded = Math.max(0, from - to);
     if (Math.abs(to - from) >= 0.05 || from !== to) {
       deltas.push({ id: row.id, from, to, faded });
     }

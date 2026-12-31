@@ -1096,6 +1096,18 @@ export const ITEM_TEMPLATES: Record<string, ItemTemplate> = {
     weaponType: '1hSword',
     maxDurability: 1,
   },
+  'mercenary-blade': {
+    templateId: 'mercenary-blade',
+    name: 'Mercenary Blade',
+    itemType: 'weapon',
+    slot: 'mainhand',
+    description:
+      'A plain hired-sword — serviceable edge, no crest. Common among free companies.',
+    material: 'lowGradeSteel',
+    weaponType: '1hSword',
+    flags: { twoHandOptional: true },
+    maxDurability: 1,
+  },
   'bern-hand-axe': {
     templateId: 'bern-hand-axe',
     name: 'Bern Hand Axe',

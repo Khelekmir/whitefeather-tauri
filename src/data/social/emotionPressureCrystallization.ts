@@ -111,6 +111,25 @@ export const EMOTION_TO_PRESSURE_ON_CRYSTALLIZE: Record<
     shame: 0.04,
     lust: 0.16,
   },
+  shock: {
+    stress: 0.2,
+    energy: -0.12,
+    agency: -0.14,
+    pride: -0.06,
+  },
+  triumph: {
+    pride: 0.18,
+    agency: 0.12,
+    stress: -0.1,
+    energy: 0.06,
+  },
+  vulnerability: {
+    belonging: 0.1,
+    shame: 0.08,
+    stress: 0.06,
+    agency: -0.08,
+    lust: 0.04,
+  },
 };
 
 /**

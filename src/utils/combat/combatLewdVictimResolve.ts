@@ -11,7 +11,9 @@ import {
   victimIntentToAppetiteId,
 } from '../lewd/sexualAppetites';
 import { finishSiteResistable } from './combatLewdFinish';
-import { nudgeEmotionsBiased, readEmotion } from '../social/emotionState';
+import { applyFearIncontinence } from '../lewd/bodyWaterEvents';
+import { nudgeLewdEmotions } from '../lewd/dispositionLewd';
+import { readEmotion } from '../social/emotionState';
 import { derivePainLoad } from '../social/painLoad';
 import type { Unit as DetailedUnit } from '../../types/characters';
 import {
@@ -141,6 +143,8 @@ export function listVictimOptionAvailability(input: {
       (input.aggressor
         ? isFighterGroinExposed(input.aggressor)
         : false),
+    bodyPresentation: session.bodyPresentation,
+    aggressorStance: session.aggressorStance,
   });
   const attackAvailable = !!(canAct && will > 0 && attackOpts.length > 0);
   out.push({
@@ -172,14 +176,16 @@ export function listVictimOptionAvailability(input: {
 
   // Respond-to — touch / prep graded menu (replaces binary Resist for those)
   const respondFamilyOk =
-    pending?.family === 'touch' || pending?.family === 'prep';
+    pending?.family === 'touch' ||
+    pending?.family === 'prep' ||
+    pending?.family === 'approach';
   const respondOk = canAct && respondFamilyOk;
   out.push({
     id: 'respond',
     available: !!respondOk,
     reason: respondFamilyOk
       ? undefined
-      : 'Only vs touch / prep',
+      : 'Only vs touch / prep / approach',
   });
 
   // Resist — strip / penetrate / orifice-destined finish / bring-over
@@ -190,6 +196,7 @@ export function listVictimOptionAvailability(input: {
   const resistFamilyOk =
     pending?.family === 'strip' ||
     pending?.family === 'penetrate' ||
+    pending?.family === 'shiftStance' ||
     finishResistOk ||
     bringOverResistOk;
   const resistOk = canAct && will > 0 && resistFamilyOk;
@@ -200,15 +207,17 @@ export function listVictimOptionAvailability(input: {
       ? will <= 0
         ? 'No will to resist'
         : undefined
-      : pending?.family === 'touch' || pending?.family === 'prep'
-        ? 'Use Respond to touch / prep'
+      : pending?.family === 'touch' ||
+          pending?.family === 'prep' ||
+          pending?.family === 'approach'
+        ? 'Use Respond to touch / prep / approach'
         : pending?.family === 'finish'
           ? 'Cannot resist external finish (breasts / face / body)'
           : pending?.family === 'selfFinish'
             ? 'Cannot resist her self-finish'
             : pending?.family === 'freePenis'
               ? 'Cannot resist him freeing himself'
-              : 'Only vs strip / penetrate / orifice finish / bring-over',
+              : 'Only vs strip / penetrate / stance shift / orifice finish / bring-over',
   });
 
   // Do nothing
@@ -234,9 +243,10 @@ export function listVictimOptionAvailability(input: {
   });
 
   // Assist (id: accommodate) — active yield: trusted always; else high fear.
-  // Shift is manhandling into a pose: Assist is always legal while telegraphed
+  // Shift / shiftStance: Assist always legal while telegraphed
   // (otherwise enemy victims with low fear can never complete a forced reposition).
-  const shiftPending = pending?.family === 'shift';
+  const shiftPending =
+    pending?.family === 'shift' || pending?.family === 'shiftStance';
   const accommodateAvailable =
     canAct &&
     (shiftPending || trusted || fear >= t.accommodateFearFloor);
@@ -372,10 +382,16 @@ export function buildCombatLewdTwistAwaySequence(input: {
 function applyFear(
   unit: DetailedUnit,
   amount: number,
-  mult: number
+  mult: number,
+  fearSource?: DetailedUnit | null
 ): DetailedUnit {
   if (amount <= 0) return unit;
-  return nudgeEmotionsBiased(unit, { fear: amount * mult }).unit;
+  const feared = nudgeLewdEmotions(
+    unit,
+    { fear: amount * mult },
+    fearSource ? { fearSource } : undefined
+  ).unit;
+  return applyFearIncontinence(feared).unit;
 }
 
 /** How the shield QTE is presented. */
@@ -682,7 +698,7 @@ export function resolveVictimDefend(input: {
       const relief = desperate ? t.desperateAngerRelief : t.pleadAngerRelief;
       const before = readEmotion(aggressor.unit, 'anger');
       if (before > 0.5 && relief < 0) {
-        const unit = nudgeEmotionsBiased(
+        const unit = nudgeLewdEmotions(
           structuredClone(aggressor.unit) as DetailedUnit,
           { anger: relief }
         ).unit;
@@ -1002,7 +1018,8 @@ export function applyHitDefendQteResult(input: {
     victimUnit = applyFear(
       victimUnit,
       t.lookBackFlinchFear * 0.35,
-      fearMult
+      fearMult,
+      input.aggressor.unit
     );
     log.push(
       `${name} flinches on the ${
@@ -1174,7 +1191,8 @@ export function applyTwistAwayQteResult(input: {
   const victimUnit = applyFear(
     structuredClone(input.victim.unit) as DetailedUnit,
     t.fearOnFailedDefend * 0.7,
-    fearMult
+    fearMult,
+    input.aggressor.unit
   );
   log.push(`${name} fails to twist clear — the blow still comes.`);
   return {
@@ -1260,6 +1278,8 @@ export function victimAttackSuccessChance(
     aggressorMount: session.aggressorMount,
     aggressorPenisExposed:
       !!session.aggressorGenitalExposed || isFighterGroinExposed(aggressor),
+    bodyPresentation: session.bodyPresentation,
+    aggressorStance: session.aggressorStance,
   }).find((a) => a.id === attackId);
   const base = info?.baseSuccess01 ?? 0.35;
   const prowess =
@@ -1404,7 +1424,7 @@ export function resolveVictimAttack(input: {
       ? t.aggressorAngerOnVictimAttackCrit
       : t.aggressorAngerOnVictimAttackLand;
     const angerBefore = readEmotion(aggressorUnit, 'anger');
-    aggressorUnit = nudgeEmotionsBiased(aggressorUnit, {
+    aggressorUnit = nudgeLewdEmotions(aggressorUnit, {
       anger: angerDelta,
     }).unit;
     const angerAfter = readEmotion(aggressorUnit, 'anger');
@@ -1449,7 +1469,12 @@ export function resolveVictimAttack(input: {
     };
   }
 
-  victimUnit = applyFear(victimUnit, t.fearOnFailedAttack, fearMult);
+  victimUnit = applyFear(
+    victimUnit,
+    t.fearOnFailedAttack,
+    fearMult,
+    input.aggressor.unit
+  );
   const pendingFamily = input.session.pendingIntent?.family;
 
   // Whiffed interruption during a forced pose shift — aggressor finishes the move.
@@ -1602,6 +1627,7 @@ export function resolveVictimAttack(input: {
 export function struggleEscapeDelta01(input: {
   hitCount: number;
   totalBeats: number;
+  /** Strip or aggressor shiftStance telegraph — distract bonus. */
   pendingStrip: boolean;
 }): number {
   const t = COMBAT_TUNING.combatLewd;
@@ -1640,7 +1666,9 @@ export function applyStruggleQteResult(input: {
   log: string[];
 } {
   const t = COMBAT_TUNING.combatLewd;
-  const pendingStrip = input.session.pendingIntent?.family === 'strip';
+  const pendingFamily = input.session.pendingIntent?.family;
+  const pendingStrip =
+    pendingFamily === 'strip' || pendingFamily === 'shiftStance';
   const delta = struggleEscapeDelta01({
     hitCount: input.hitCount,
     totalBeats: input.totalBeats,
@@ -1673,7 +1701,7 @@ export function applyStruggleQteResult(input: {
   const deltaPct = (delta * 100).toFixed(0);
   const signedDelta = delta >= 0 ? `+${deltaPct}` : deltaPct;
   const bonusBit = pendingStrip
-    ? ` · strip distract (miss→hit ×${t.escapeStripBonusSuccesses})`
+    ? ` · ${pendingFamily === 'shiftStance' ? 'stance' : 'strip'} distract (miss→hit ×${t.escapeStripBonusSuccesses})`
     : '';
   const log: string[] = [
     `[struggle] timed ${input.hitCount}/${input.totalBeats} → escape ${(before * 100).toFixed(0)}%→${(progress * 100).toFixed(0)}% (${signedDelta}pp, −${cost.toFixed(1)}s)${bonusBit}`,
@@ -1706,7 +1734,12 @@ export function applyStruggleQteResult(input: {
   } else if (progress <= 0) {
     lockedOut = true;
     victim = {
-      unit: applyFear(victim.unit, t.struggleFearOnZero, fearMult),
+      unit: applyFear(
+        victim.unit,
+        t.struggleFearOnZero,
+        fearMult,
+        input.aggressor.unit
+      ),
       itemsById: victim.itemsById,
     };
     session = {
@@ -1793,6 +1826,8 @@ export function resolveVictimResist(input: {
    * NPC roll path omits this → hit-tier success.
    */
   grade?: Extract<RhythmGrade, 'hit' | 'crit'>;
+  /** Who the failed resist is afraid of. Class aversion reads their sex. */
+  fearSource?: DetailedUnit | null;
 }): {
   session: CombatLewdSession;
   victim: FighterState;
@@ -1863,7 +1898,12 @@ export function resolveVictimResist(input: {
         log,
       };
     }
-    victimUnit = applyFear(victimUnit, t.resistTouchFearOnFail, fearMult);
+    victimUnit = applyFear(
+      victimUnit,
+      t.resistTouchFearOnFail,
+      fearMult,
+      input.fearSource
+    );
     session = {
       ...session,
       willToResist: roundToThousandths(
@@ -1872,6 +1912,61 @@ export function resolveVictimResist(input: {
       updatedAt: Date.now(),
     };
     log.push('Resist strip fails — clothing still coming off.');
+    return {
+      session,
+      victim: { unit: victimUnit, itemsById: input.victim.itemsById },
+      remainingSeconds,
+      continuePending: true,
+      log,
+    };
+  }
+
+  // Aggressor shiftStance — success aborts reposition; fail lets it land.
+  if (pending.family === 'shiftStance') {
+    if (input.success) {
+      session = applyCritWillRegain({
+        ...session,
+        beatPhase: 'idle',
+        pendingIntent: null,
+        stripTimeMult: 1,
+        totalSecondsInAct: roundToThousandths(session.totalSecondsInAct + cost),
+        secondsSpentThisTurn: roundToThousandths(
+          session.secondsSpentThisTurn + cost
+        ),
+        narrativeFacts: appendCombatLewdFact(session.narrativeFacts, {
+          kind: 'resolve',
+          text: crit
+            ? `${input.victim.unit.name} wrenches free before the stance change lands.`
+            : `${input.victim.unit.name} contests the stance change — it does not land.`,
+        }),
+        lastBeatLabel: `resist stance: ${pending.label}`,
+        updatedAt: Date.now(),
+      });
+      log.push(
+        `Resist stance succeeds${crit ? ' (CRIT)' : ''} — reposition aborted.`
+      );
+      return {
+        session,
+        victim: { unit: victimUnit, itemsById: input.victim.itemsById },
+        remainingSeconds,
+        continuePending: false,
+        log,
+      };
+    }
+    victimUnit = applyFear(
+      victimUnit,
+      t.resistTouchFearOnFail,
+      fearMult,
+      input.fearSource
+    );
+    session = {
+      ...session,
+      willToResist: roundToThousandths(
+        Math.max(0, session.willToResist - t.resistTouchWillLossOnFail)
+      ),
+      updatedAt: Date.now(),
+    };
+    log.push('Resist stance fails — reposition continues.');
     return {
       session,
       victim: { unit: victimUnit, itemsById: input.victim.itemsById },
@@ -1913,7 +2008,12 @@ export function resolveVictimResist(input: {
         log,
       };
     }
-    victimUnit = applyFear(victimUnit, t.resistTouchFearOnFail, fearMult);
+    victimUnit = applyFear(
+      victimUnit,
+      t.resistTouchFearOnFail,
+      fearMult,
+      input.fearSource
+    );
     session = {
       ...session,
       willToResist: roundToThousandths(
@@ -1965,7 +2065,8 @@ export function resolveVictimResist(input: {
     victimUnit = applyFear(
       victimUnit,
       t.resistPenetrateFearOnFail,
-      fearMult
+      fearMult,
+      input.fearSource
     );
     session = {
       ...session,
@@ -2030,7 +2131,8 @@ export function resolveVictimResist(input: {
     victimUnit = applyFear(
       victimUnit,
       t.resistPenetrateFearOnFail,
-      fearMult
+      fearMult,
+      input.fearSource
     );
     session = {
       ...session,
@@ -2050,7 +2152,11 @@ export function resolveVictimResist(input: {
   }
 
   // Touch / penetrate — cut intensity on success, then continue into resolve
-  if (pending.family === 'touch' || pending.family === 'penetrate') {
+  if (
+    pending.family === 'touch' ||
+    pending.family === 'penetrate' ||
+    pending.family === 'approach'
+  ) {
     if (input.success) {
       const cutFrac =
         pending.family === 'penetrate'
@@ -2100,7 +2206,7 @@ export function resolveVictimResist(input: {
       pending.family === 'penetrate'
         ? t.resistPenetrateWillLossOnFail
         : t.resistTouchWillLossOnFail;
-    victimUnit = applyFear(victimUnit, fearAmt, fearMult);
+    victimUnit = applyFear(victimUnit, fearAmt, fearMult, input.fearSource);
     session = {
       ...session,
       willToResist: roundToThousandths(
@@ -2168,6 +2274,7 @@ export function resolveVictimNoContest(input: {
     trustedAccommodateArousal: false,
     fearMult,
     bond: input.bond,
+    aggressorBerserk: input.aggressorBerserk,
   });
   return {
     ...result,
@@ -2232,6 +2339,7 @@ export function resolveVictimDoNothing(input: {
     trustedAccommodateArousal: false,
     fearMult,
     bond: input.bond,
+    aggressorBerserk: input.aggressorBerserk,
   });
 }
 
@@ -2256,6 +2364,9 @@ export function resolveVictimAccommodate(input: {
     trustedAccommodateArousal: trusted,
     fearMult,
     bond: input.bond,
+    aggressorBerserk: input.aggressorBerserk,
+    // Match Lab berserk act-profile cruelDry bump for dry-friction rolls.
+    cruelDry: input.aggressorBerserk ? 0.22 : undefined,
   });
 }
 
@@ -2331,6 +2442,8 @@ export function buildCombatLewdAttackRhythmWindow(
     aggressorMount: session.aggressorMount,
     aggressorPenisExposed:
       !!session.aggressorGenitalExposed || isFighterGroinExposed(aggressor),
+    bodyPresentation: session.bodyPresentation,
+    aggressorStance: session.aggressorStance,
   }).find((a) => a.id === attackId);
   const base = info?.baseSuccess01 ?? 0.35;
   // Map inherent attack chance (~0.3–0.42) into a small window ease.
@@ -2666,6 +2779,8 @@ export function pickNpcVictimCombatLewdResponse(input: {
       aggressorPenisExposed:
         !!input.session.aggressorGenitalExposed ||
         isFighterGroinExposed(input.aggressor),
+      bodyPresentation: input.session.bodyPresentation,
+      aggressorStance: input.session.aggressorStance,
     });
     const best =
       opts.slice().sort((a, b) => b.baseSuccess01 - a.baseSuccess01)[0] ??

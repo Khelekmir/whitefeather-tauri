@@ -73,10 +73,11 @@ assert(
 /** Drive a tip through the integrator and compare post-A by sex. */
 function tipOnce(sex: 'M' | 'F') {
   let s = createEncounterArousalState();
+  // E must clear tipPush-scaled minEdge (full physio×erogenous push ~6.2 → cap 56).
   s = {
     ...s,
-    arousal: 46,
-    edge: 28,
+    arousal: 55,
+    edge: 58,
     receptivity: 1,
   };
   const r = updateEncounterArousal(s, {
@@ -100,7 +101,7 @@ console.log(
   `  F climaxed=${tipF.climaxed} tipA=${tipF.arousalAtClimax} afterA=${tipF.arousal} refractory=${tipF.refractorySecondsRemaining}`
 );
 
-assert(tipM.climaxed && tipF.climaxed, 'both sexes should tip from A46 E28 push');
+assert(tipM.climaxed && tipF.climaxed, 'both sexes should tip from A55 E58 full push');
 assert(
   tipF.arousal > tipM.arousal + 10,
   `integrator ♀ afterA should beat ♂ (F ${tipF.arousal} vs M ${tipM.arousal})`

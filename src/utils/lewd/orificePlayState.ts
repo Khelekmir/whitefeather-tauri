@@ -109,6 +109,39 @@ export function seedAnalPlug(
   return next;
 }
 
+/**
+ * Insert durable anal plug on the unit + seed encounter orifice play.
+ * Zeros anal leak while inserted (see accrueRetainedSemenLeak).
+ */
+export function insertDurableAnalPlug(
+  unit: DetailedUnit,
+  opts?: { sizeClass?: InsertableSizeClass; itemId?: string; dilation01?: number }
+): {
+  unit: DetailedUnit;
+  orificePlay: OrificePlayByFamily;
+} {
+  const P = T.orificePlay;
+  const sizeClass = opts?.sizeClass ?? P.analPlugSizeClass;
+  const orificePlay = seedAnalPlug(undefined, {
+    sizeClass,
+    itemId: opts?.itemId,
+    dilation01: opts?.dilation01,
+  });
+  const next: DetailedUnit = {
+    ...unit,
+    lewdStats: {
+      ...unit.lewdStats,
+      dynamic: {
+        ...unit.lewdStats.dynamic,
+        analPlug: { sizeClass, itemId: opts?.itemId },
+        // Fresh plug cancels in-flight post-removal leak schedule.
+        analPostPlugLeak: null,
+      },
+    },
+  };
+  return { unit: next, orificePlay };
+}
+
 export function clearHeldInsertable(
   map: OrificePlayByFamily | undefined,
   family: OrificePlayFamily

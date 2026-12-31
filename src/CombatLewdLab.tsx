@@ -40,18 +40,34 @@ import {
   formatCombatLewdSessionSummary,
   pauseCombatLewdSession,
   resumeCombatLewdSession,
+  setCombatLewdBodyPresentation,
   telegraphCombatLewdIntent,
   type CombatLewdSession,
 } from './utils/combat/combatLewdSession';
+import {
+  BACK_ARCH_DEEP_PENETRATE_MIN,
+  BACK_ARCH_IC_MAX,
+  BACK_ARCH_VULVA_ORAL_MIN,
+  HIP_RAISE_VULVA_ORAL_MIN,
+  THIGH_OPEN_MISSIONARY_MIN,
+  bodyPresentationLabel,
+  clampHkPresentationClosed,
+  createDefaultBodyPresentation,
+  withHkOpen01,
+  withHipRaise01,
+  withThighOpen01,
+} from './utils/combat/combatLewdBodyPresentation';
+import { stanceLocksHkChestDownOpen } from './data/combat/combatLewdAggressorStances';
 import { resolveCombatLewdAccommodate } from './utils/combat/combatLewdResolve';
 import type { CombatLewdPendingIntent } from './data/combat/combatLewdActions';
 import {
-  defaultAggressorMount,
   type VictimAttackId,
   type VictimAttackTargetId,
   type VictimDefendId,
 } from './data/combat/combatLewdVictimActions';
 import { CombatLewdStage } from './components/CombatLewdStage';
+import { CombatLewdApproachStyleComposer } from './components/CombatLewdApproachStyleComposer';
+import { clearLabCustomApproachStyles } from './data/combat/combatLewdApproachCustomStyles';
 import {
   formatNpcAggressorPickExplain,
   pickNpcAggressorCombatLewdActDetailed,
@@ -93,6 +109,7 @@ import {
 import {
   applyAggressorGuiltOnVictimResist,
   applyPlayerCastHitGuilt,
+  applyVictimThreatOnHit,
 } from './utils/combat/combatLewdCastGuilt';
 import {
   applyTouchPrepRespondImpactStub,
@@ -304,6 +321,8 @@ export default function CombatLewdLab() {
   );
   /** Victim response + NPC aggressor think timers. Off = wait for clicks. */
   const [actionCountdowns, setActionCountdowns] = useState(true);
+  /** Remount Stage when Lab custom approach styles change. */
+  const [approachCustomsRev, setApproachCustomsRev] = useState(0);
 
   const [combatLewdSession, setCombatLewdSession] =
     useState<CombatLewdSession | null>(null);
@@ -468,7 +487,8 @@ export default function CombatLewdLab() {
       resolve,
       victim: v,
       willToResist: attempt.willToResist,
-      aggressorMount: defaultAggressorMount(a.unit.sex, v.unit.sex),
+      aggressorSex: a.unit.sex,
+      victimSex: v.unit.sex,
     });
     combatLewdSessionRef.current = session;
     setCombatLewdSession(session);
@@ -525,19 +545,28 @@ export default function CombatLewdLab() {
       isPlayerCastUnit(result.aggressor.unit) &&
       isPlayerCastUnit(result.victim.unit)
     ) {
+      const hitKind = priorPending.hitKind as
+        | 'slap'
+        | 'backhand'
+        | 'scratch'
+        | 'punch'
+        | 'kick';
       const guilt = applyPlayerCastHitGuilt({
         aggressor: result.aggressor.unit,
         victim: result.victim.unit,
-        hitKind: priorPending.hitKind as
-          | 'slap'
-          | 'backhand'
-          | 'scratch'
-          | 'punch'
-          | 'kick',
+        hitKind,
         graph,
       });
       graph = guilt.graph;
       socialLog.push(...guilt.log);
+      const threat = applyVictimThreatOnHit({
+        aggressor: result.aggressor.unit,
+        victim: result.victim.unit,
+        hitKind,
+        graph,
+      });
+      graph = threat.graph;
+      socialLog.push(...threat.log);
     }
 
     if (result.aggressorClimaxed && aggressorBerserk && victim) {
@@ -730,6 +759,8 @@ export default function CombatLewdLab() {
       fearMult,
       bond,
       hitMitigation: defended.hitMitigation,
+      aggressorBerserk: berserk,
+      cruelDry: berserk ? 0.22 : undefined,
     });
     let nextSession = result.session;
     if (
@@ -971,19 +1002,6 @@ export default function CombatLewdLab() {
     pushLog(next.log);
   };
 
-  const onSetAggressorMount = (mount: 'mounted' | 'laying') => {
-    const session = combatLewdSessionRef.current;
-    if (!session) return;
-    const next = {
-      ...session,
-      aggressorMount: mount,
-      updatedAt: Date.now(),
-    };
-    combatLewdSessionRef.current = next;
-    setCombatLewdSession(next);
-    pushLog(`[combat-lewd] Aggressor mount ↁE${mount}.`);
-  };
-
   const onCombatLewdStruggle = () => {
     const pair = combatLewdPair();
     if (!pair || pendingCombatLewdStruggle) return;
@@ -1063,6 +1081,7 @@ export default function CombatLewdLab() {
       remainingSeconds: remainingCombatSecondsRef.current,
       success,
       grade: success ? meta?.grade : undefined,
+      fearSource: a.unit,
     });
     const header =
       meta?.source === 'qte'
@@ -1106,6 +1125,8 @@ export default function CombatLewdLab() {
       remainingSeconds: resisted.remainingSeconds,
       fearMult,
       bond,
+      aggressorBerserk: berserk,
+      cruelDry: berserk ? 0.22 : undefined,
     });
     combatLewdSessionRef.current = result.session;
     remainingCombatSecondsRef.current = result.remainingSeconds;
@@ -1358,6 +1379,8 @@ export default function CombatLewdLab() {
     labTurnRef.current = 1;
     setLabTurn(1);
     turnClockArmedRef.current = true;
+    clearLabCustomApproachStyles();
+    setApproachCustomsRev((n) => n + 1);
     pushLog(
       `Reset  E${getDetailedCharacter(DEFAULT_AGGRESSOR)?.name ?? 'Sain'} ↁE${getDetailedCharacter(DEFAULT_VICTIM)?.name ?? 'Amberyl'} · turn 1 · T=${LAB_T_DEFAULT}s.`
     );
@@ -1566,6 +1589,182 @@ export default function CombatLewdLab() {
               />
               Action countdowns
             </label>
+            {combatLewdSession?.intent === 'pinProne' ? (
+              <label
+                style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                title={`Body presentation: hipRaise ≥ 0.40 unlocks rear IC; ≥ ${HIP_RAISE_VULVA_ORAL_MIN} unlocks prone vulva oral. Also lifts from fear×(1−will).`}
+              >
+                Hip raise
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={
+                    combatLewdSession.bodyPresentation?.hipRaise01 ?? 0
+                  }
+                  disabled={
+                    combatLewdSession.phase === 'broken' ||
+                    combatLewdSession.phase === 'ending'
+                  }
+                  onChange={(e) => {
+                    const s = combatLewdSessionRef.current;
+                    if (!s) return;
+                    const hipRaise01 = Number(e.target.value);
+                    const next = setCombatLewdBodyPresentation(
+                      s,
+                      withHipRaise01(
+                        s.bodyPresentation ?? createDefaultBodyPresentation(),
+                        hipRaise01
+                      )
+                    );
+                    combatLewdSessionRef.current = next;
+                    setCombatLewdSession(next);
+                    const label = bodyPresentationLabel(
+                      next.intent,
+                      next.bodyPresentation
+                    );
+                    pushLog(
+                      `[lab] Body presentation · ${label ?? `hipRaise ${(hipRaise01 * 100).toFixed(0)}%`}.`
+                    );
+                  }}
+                  style={{ width: 100 }}
+                />
+                <span style={{ opacity: 0.75, minWidth: 36 }}>
+                  {(
+                    (combatLewdSession.bodyPresentation?.hipRaise01 ?? 0) * 100
+                  ).toFixed(0)}
+                  %
+                </span>
+              </label>
+            ) : null}
+            {combatLewdSession?.intent === 'pinSupine' ? (
+              <label
+                style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                title={`Body presentation: thighOpen ≥ ${THIGH_OPEN_MISSIONARY_MIN} unlocks missionary; cunni slightly lower. IC not gated — clamp boosts IC stim. Digital exempt. Clamped legs block full pants/panty strip.`}
+              >
+                Thigh open
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={
+                    combatLewdSession.bodyPresentation?.thighOpen01 ?? 0
+                  }
+                  disabled={
+                    combatLewdSession.phase === 'broken' ||
+                    combatLewdSession.phase === 'ending'
+                  }
+                  onChange={(e) => {
+                    const s = combatLewdSessionRef.current;
+                    if (!s) return;
+                    const thighOpen01 = Number(e.target.value);
+                    const next = setCombatLewdBodyPresentation(
+                      s,
+                      withThighOpen01(
+                        s.bodyPresentation ?? createDefaultBodyPresentation(),
+                        thighOpen01
+                      )
+                    );
+                    combatLewdSessionRef.current = next;
+                    setCombatLewdSession(next);
+                    const label = bodyPresentationLabel(
+                      next.intent,
+                      next.bodyPresentation
+                    );
+                    pushLog(
+                      `[lab] Body presentation · ${label ?? `thighOpen ${(thighOpen01 * 100).toFixed(0)}%`}.`
+                    );
+                  }}
+                  style={{ width: 100 }}
+                />
+                <span style={{ opacity: 0.75, minWidth: 36 }}>
+                  {(
+                    (combatLewdSession.bodyPresentation?.thighOpen01 ?? 0) *
+                    100
+                  ).toFixed(0)}
+                  %
+                </span>
+              </label>
+            ) : null}
+            {combatLewdSession?.intent === 'handsKneesRear' ? (
+              <label
+                style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                title={
+                  stanceLocksHkChestDownOpen(combatLewdSession.aggressorStance)
+                    ? `Semirecumbent force-oral locks out chest-down open (head must stay raised). Arch + thighs capped at ${BACK_ARCH_IC_MAX}.`
+                    : `HK body presentation: hollow (0) = shoulders high; open = chest-down / arched down. IC + shallow while closed (arch ≤ ${BACK_ARCH_IC_MAX} and thighs ≤ ${BACK_ARCH_IC_MAX}); deep V/A + vulva oral when open (≥ ${BACK_ARCH_DEEP_PENETRATE_MIN} arch and thighs). Slider couples thighOpen both ways (HK only). Elbows while arms up; mule-kick while knees together.`
+                }
+              >
+                Chest down
+                <input
+                  type="range"
+                  min={0}
+                  max={
+                    stanceLocksHkChestDownOpen(
+                      combatLewdSession.aggressorStance
+                    )
+                      ? BACK_ARCH_IC_MAX
+                      : 1
+                  }
+                  step={0.05}
+                  value={
+                    combatLewdSession.bodyPresentation?.backArch01 ?? 0
+                  }
+                  disabled={
+                    combatLewdSession.phase === 'broken' ||
+                    combatLewdSession.phase === 'ending'
+                  }
+                  onChange={(e) => {
+                    const s = combatLewdSessionRef.current;
+                    if (!s) return;
+                    const raw = Number(e.target.value);
+                    const locked = stanceLocksHkChestDownOpen(
+                      s.aggressorStance
+                    );
+                    const presentation = locked
+                      ? clampHkPresentationClosed(
+                          withHkOpen01(
+                            s.bodyPresentation ??
+                              createDefaultBodyPresentation(),
+                            Math.min(raw, BACK_ARCH_IC_MAX)
+                          )
+                        )
+                      : withHkOpen01(
+                          s.bodyPresentation ?? createDefaultBodyPresentation(),
+                          raw
+                        );
+                    const next = setCombatLewdBodyPresentation(
+                      s,
+                      presentation
+                    );
+                    combatLewdSessionRef.current = next;
+                    setCombatLewdSession(next);
+                    const label = bodyPresentationLabel(
+                      next.intent,
+                      next.bodyPresentation
+                    );
+                    pushLog(
+                      `[lab] Body presentation · ${label ?? `chest-down ${(presentation.backArch01 * 100).toFixed(0)}%`}${locked ? ' (face-mount lock)' : ''}.`
+                    );
+                  }}
+                  style={{ width: 100 }}
+                />
+                <span style={{ opacity: 0.75, minWidth: 72 }}>
+                  {(
+                    (combatLewdSession.bodyPresentation?.backArch01 ?? 0) *
+                    100
+                  ).toFixed(0)}
+                  % / knees{' '}
+                  {(
+                    (combatLewdSession.bodyPresentation?.thighOpen01 ?? 0) *
+                    100
+                  ).toFixed(0)}
+                  %
+                </span>
+              </label>
+            ) : null}
           </div>
         </section>
 
@@ -1798,6 +1997,11 @@ export default function CombatLewdLab() {
           </section>
         ) : null}
 
+        <CombatLewdApproachStyleComposer
+          onLog={pushLog}
+          onCustomsChanged={() => setApproachCustomsRev((n) => n + 1)}
+        />
+
         {combatLewdSession && aggressor && victim ? (
           <div style={{ marginBottom: 14 }}>
             <div
@@ -1813,6 +2017,7 @@ export default function CombatLewdLab() {
             {(combatLewdSession.phase === 'active' ||
               combatLewdSession.phase === 'paused') && (
               <CombatLewdStage
+                key={`stage-customs-${approachCustomsRev}`}
                 session={combatLewdSession}
                 aggressor={aggressor}
                 victim={victim}
@@ -1831,7 +2036,7 @@ export default function CombatLewdLab() {
                 onDefend={onCombatLewdDefend}
                 onAttack={onCombatLewdAttack}
                 onFreeAggressorPenis={onFreeAggressorPenis}
-                onSetAggressorMount={onSetAggressorMount}
+
                 onStruggle={onCombatLewdStruggle}
                 onResist={onCombatLewdResist}
                 onRespond={onCombatLewdRespond}

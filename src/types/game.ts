@@ -1,4 +1,5 @@
 import { createDefaultWorldWeather } from '../utils/world/advanceWeather';
+import { worldSecondsFromWeather } from '../utils/world/worldClock';
 import type { WorldWeather } from './world';
 
 export type { WorldWeather } from './world';
@@ -62,8 +63,15 @@ export interface GameState {
   storyFlags: Record<string, boolean>;
   /** @deprecated Prefer savedAt; kept for older DevBuild / save UI. */
   lastAutosave: string;
-  /** World climate clock + conditions (°F). Body temp consumes this later. */
+  /** World climate clock + conditions (°F). Day and hour are views of worldSeconds. */
   worldWeather: WorldWeather;
+  /**
+   * Overworld time in seconds from campaign start.
+   * Pass Time adds as it runs. A zoomed scene adds its rounded
+   * 5-minute settlement when it closes. A battle turn adds 30 seconds.
+   * `turn` stays the battle's turn counter.
+   */
+  worldSeconds: number;
   /**
    * Forward-compatible bag for keys not yet first-class on the envelope
    * (future detailed units, lab checkpoints, etc.).
@@ -86,5 +94,6 @@ export const createEmptyGameState = (): GameState => {
     storyFlags: {},
     lastAutosave: now,
     worldWeather: createDefaultWorldWeather(),
+    worldSeconds: worldSecondsFromWeather(0, 14),
   };
 };

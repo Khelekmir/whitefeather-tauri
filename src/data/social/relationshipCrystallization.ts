@@ -67,9 +67,15 @@ export const ST_TO_LT_CRYSTALLIZATION: Record<
   warmth: {
     affection: 0.1,
     familiarity: 0.02,
+    intimacy: 0.03,
   },
   desireHeat: {
     affection: 0.05,
     desire: 0.1,
+    intimacy: 0.06,
+  },
+  threat: {
+    fear: 0.18,
+    trust: -0.12,
   },
 };

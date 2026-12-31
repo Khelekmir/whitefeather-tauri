@@ -20,6 +20,7 @@ import {
   applyDirectGarmentRegionSoil,
   applyDischargesToRecipientSoil,
 } from '../lewd/fluidSoil';
+import { swallowSemen } from '../lewd/semenConsumed';
 import { finishSiteToAppetiteId } from '../lewd/sexualAppetites';
 import { canCommitPenetrateMode } from './combatLewdClothingLayers';
 import { necessaryStripTargets } from './combatLewdLube';
@@ -229,6 +230,12 @@ export function resolveCombatLewdFinish(input: {
       'mouth',
       'semen',
       discharge.volume * 0.7
+    ).unit;
+    // Phase F: deep oral finish → consumed counters (identity retained by fromId).
+    victimUnit = swallowSemen(
+      victimUnit,
+      discharge.volume,
+      input.aggressorUnit.id
     ).unit;
   }
 

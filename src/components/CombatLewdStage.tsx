@@ -29,6 +29,19 @@ import {
   type CombatLewdTouchTool,
   type StripExtent,
 } from '../data/combat/combatLewdActions';
+import {
+  listCombatApproachStyles,
+  type CombatApproachStyleStub,
+} from '../data/combat/combatLewdApproaches';
+import {
+  THIGH_OPEN_CLAMP_STRIP_MAX,
+  bodyPresentationLabel,
+  intercruralTouchBlockReason,
+  legsClampedForStrip,
+  normalizeBodyPresentation,
+  penetrateModeBlockedByPresentation,
+  penetrateModePresentationBlockReason,
+} from '../utils/combat/combatLewdBodyPresentation';
 import { npcAggressorIdleThinkSeconds } from '../utils/combat/combatLewdAggressorAi';
 import {
   aggressorCanOfferBringOver,
@@ -47,7 +60,6 @@ import {
   canCommitPenetrateMode,
   concurrentStripCostSeconds,
   concurrentUnderLayerForOuterMotion,
-  freeMaleAggressorPenis,
   isAggressorPenisFreed,
   isFighterGroinExposed,
   listAllowedStripExtents,
@@ -77,9 +89,18 @@ import {
   type VictimCoverZone,
 } from '../utils/combat/combatLewdHitDefend';
 import {
+  aggressorPostureLabel,
   forcedPostureInfo,
   type ForcedPostureIntent,
 } from '../utils/combat/forcePosture';
+import {
+  aggressorStanceDisplayLabel,
+  listShiftStanceOptions,
+  penetrateModesAllowedByStance,
+  stanceAllows,
+  type AggressorRelativeStanceId,
+} from '../data/combat/combatLewdAggressorStances';
+import { legacyMountFromStance } from '../data/combat/combatLewdAggressorStances';
 import { intensityFlavorCaption } from '../data/lewd/intensityFlavorLexicon';
 import { formatEquipmentSlotLabel, type ItemSlot } from '../types/items';
 import type { BondSnapshot } from '../utils/lewd/intimacyBond';
@@ -121,9 +142,11 @@ type MenuStack =
       tier: 'touchAction';
       tool: CombatLewdTouchTool;
     }
+  | { tier: 'approachStyle' }
   | { tier: 'penetrateMode' }
   | { tier: 'prep' }
   | { tier: 'shiftTarget' }
+  | { tier: 'shiftStance' }
   | { tier: 'finishSite' };
 
 type VictimMenu =
@@ -222,7 +245,7 @@ export interface CombatLewdStageProps {
     session: CombatLewdSession;
     log: string[];
   }) => void;
-  onSetAggressorMount?: (mount: 'mounted' | 'laying') => void;
+
   onStruggle: () => void;
   onResist: () => void;
   /** Touch/prep graded Respond-to (strong/weak resist, yields, invitations). */
@@ -273,7 +296,6 @@ export function CombatLewdStage({
   onDefend,
   onAttack,
   onFreeAggressorPenis,
-  onSetAggressorMount,
   onStruggle,
   onResist,
   onRespond,
@@ -295,6 +317,7 @@ export function CombatLewdStage({
   const [intensity, setIntensity] = useState<number>(t.defaultIntensity);
   const [duration, setDuration] = useState<number>(t.defaultTouchDuration);
   const [touchActionId, setTouchActionId] = useState<string | null>(null);
+  const [approachStyleId, setApproachStyleId] = useState<string | null>(null);
   const [penetrateMode, setPenetrateMode] =
     useState<CombatLewdPenetrateModeId | null>(null);
 
@@ -328,14 +351,21 @@ export function CombatLewdStage({
         intent: session.intent,
         victimSex: victim.unit.sex,
         aggressorSex: aggressor.unit.sex,
-        aggressorMount: session.aggressorMount,
+        aggressorMount: legacyMountFromStance(
+          session.aggressorStance,
+          session.aggressorMount
+        ),
         aggressorPenisExposed:
           !!session.aggressorGenitalExposed ||
           isFighterGroinExposed(aggressor),
+        bodyPresentation: session.bodyPresentation,
+        aggressorStance: session.aggressorStance,
       }),
     [
       session.intent,
+      session.aggressorStance,
       session.aggressorMount,
+      session.bodyPresentation,
       session.aggressorGenitalExposed,
       victim.unit.sex,
       aggressor,
@@ -576,6 +606,7 @@ export function CombatLewdStage({
   const goRoot = () => {
     setStack({ tier: 'root' });
     setTouchActionId(null);
+    setApproachStyleId(null);
     setPenetrateMode(null);
     onBuildingChange?.(false);
   };
@@ -592,9 +623,11 @@ export function CombatLewdStage({
       case 'hitKind':
       case 'stripItem':
       case 'touchTool':
+      case 'approachStyle':
       case 'penetrateMode':
       case 'prep':
       case 'shiftTarget':
+      case 'shiftStance':
       case 'finishSite':
         goRoot();
         break;
@@ -631,9 +664,11 @@ export function CombatLewdStage({
       | 'hit'
       | 'strip'
       | 'touch'
+      | 'approach'
       | 'penetrate'
       | 'prep'
       | 'shift'
+      | 'shiftStance'
       | 'finish'
       | 'bringOver'
       | 'selfFinish'
@@ -641,6 +676,8 @@ export function CombatLewdStage({
   ) => {
     if (menusOff) return;
     if (family === 'hit' && !hitAvailable) return;
+    if (family === 'shiftStance' && stanceShiftOptions.length === 0) return;
+    if (family === 'approach' && !session.aggressorStance) return;
     onBuildingChange?.(true);
     if (family === 'hit') setStack({ tier: 'hitKind' });
     else if (family === 'strip') setStack({ tier: 'stripItem' });
@@ -648,10 +685,17 @@ export function CombatLewdStage({
       setDuration(t.defaultTouchDuration);
       setIntensity(t.defaultIntensity);
       setStack({ tier: 'touchTool' });
+    } else if (family === 'approach') {
+      setDuration(t.defaultTouchDuration);
+      setIntensity(t.defaultIntensity);
+      setApproachStyleId(null);
+      setStack({ tier: 'approachStyle' });
     } else if (family === 'prep') {
       setStack({ tier: 'prep' });
     } else if (family === 'shift') {
       setStack({ tier: 'shiftTarget' });
+    } else if (family === 'shiftStance') {
+      setStack({ tier: 'shiftStance' });
     } else if (family === 'finish') {
       setStack({ tier: 'finishSite' });
     } else if (family === 'bringOver') {
@@ -689,10 +733,13 @@ export function CombatLewdStage({
     goRoot();
   };
 
-  const prepOptions = useMemo(
-    () => listCombatLewdPrepOptions({ victim, aggressor }),
-    [victim, aggressor]
-  );
+  const prepOptions = useMemo(() => {
+    const raw = listCombatLewdPrepOptions({ victim, aggressor });
+    const allowOral = stanceAllows(session.aggressorStance, 'prepOral');
+    if (allowOral) return raw;
+    // Mounting / body-press etc.: block lick (mouth-on-orifice); spit/smear/oil may remain.
+    return raw.filter((o) => o.prepKind !== 'lick');
+  }, [victim, aggressor, session.aggressorStance]);
 
   const confirmShift = (toIntent: ForcedPostureIntent) => {
     const opt = shiftTargetOptions(session.intent).find(
@@ -706,6 +753,38 @@ export function CombatLewdStage({
       toLabel: opt.label,
       degrees: opt.degrees,
       label: `Shift → ${opt.label}`,
+      costSeconds: opt.costSeconds,
+    };
+    onTelegraph(intent);
+    goRoot();
+  };
+
+  const stanceShiftOptions = useMemo(
+    () =>
+      listShiftStanceOptions({
+        victimIntent: session.intent,
+        aggressorSex: aggressor.unit.sex,
+        victimSex: victim.unit.sex,
+        current: session.aggressorStance,
+      }),
+    [
+      session.intent,
+      session.aggressorStance,
+      aggressor.unit.sex,
+      victim.unit.sex,
+    ]
+  );
+
+  const confirmShiftStance = (toStance: AggressorRelativeStanceId) => {
+    if (!session.aggressorStance) return;
+    const opt = stanceShiftOptions.find((o) => o.stance === toStance);
+    if (!opt) return;
+    const intent: CombatLewdPendingIntent = {
+      family: 'shiftStance',
+      fromStance: session.aggressorStance,
+      toStance,
+      toLabel: opt.label,
+      label: `Shift stance → ${opt.label}`,
       costSeconds: opt.costSeconds,
     };
     onTelegraph(intent);
@@ -741,7 +820,9 @@ export function CombatLewdStage({
     const item = victim.itemsById[itemId];
     const also =
       concurrent && item
-        ? concurrentUnderLayerForOuterMotion(victim, slot, item, extent)
+        ? concurrentUnderLayerForOuterMotion(victim, slot, item, extent, {
+            bodyPresentation: session.bodyPresentation,
+          })
         : null;
     const cost = also
       ? concurrentStripCostSeconds(slot, extent)
@@ -766,7 +847,7 @@ export function CombatLewdStage({
 
   const confirmTouch = () => {
     if (!touchActionId || stack.tier !== 'touchAction') return;
-    const action = touchActionsForTool(stack.tool).find(
+    const action = touchActionsForTool(stack.tool, session.intent).find(
       (a) => a.id === touchActionId
     );
     if (!action) return;
@@ -801,6 +882,41 @@ export function CombatLewdStage({
       family: 'penetrate',
       mode: mode.id,
       label: mode.label,
+      intensity: Math.round(intensity),
+      durationSeconds: dur,
+      costSeconds: dur,
+    };
+    onTelegraph(intent);
+    goRoot();
+  };
+
+  const approachStyles = useMemo((): CombatApproachStyleStub[] => {
+    if (!session.aggressorStance) return [];
+    return listCombatApproachStyles({
+      stanceId: session.aggressorStance,
+      aggressorSex,
+      victimSex,
+      bodyPresentation: normalizeBodyPresentation(session.bodyPresentation),
+    });
+  }, [
+    session.aggressorStance,
+    session.bodyPresentation,
+    aggressorSex,
+    victimSex,
+  ]);
+
+  const confirmApproach = () => {
+    if (!approachStyleId) return;
+    const style = approachStyles.find((s) => s.id === approachStyleId);
+    if (!style) return;
+    const dur = Math.min(
+      remainingSeconds,
+      Math.max(t.durationMinSeconds, duration)
+    );
+    const intent: CombatLewdPendingIntent = {
+      family: 'approach',
+      styleId: style.id,
+      label: style.label,
       intensity: Math.round(intensity),
       durationSeconds: dur,
       costSeconds: dur,
@@ -861,7 +977,8 @@ export function CombatLewdStage({
               {midActCheck &&
               session.pendingIntent &&
               (session.pendingIntent.family === 'touch' ||
-                session.pendingIntent.family === 'penetrate') ? (
+                session.pendingIntent.family === 'penetrate' ||
+                session.pendingIntent.family === 'approach') ? (
                 <div style={{ marginTop: 4, opacity: 0.65, fontSize: 10 }}>
                   {session.pendingIntent.durationSeconds.toFixed(1)}s remains
                 </div>
@@ -923,9 +1040,15 @@ export function CombatLewdStage({
                       ...(hitAvailable ? (['hit'] as const) : []),
                       'strip',
                       'touch',
+                      ...(session.aggressorStance
+                        ? (['approach'] as const)
+                        : []),
                       'prep',
                       'penetrate',
                       'shift',
+                      ...(stanceShiftOptions.length > 0
+                        ? (['shiftStance'] as const)
+                        : []),
                       ...(aggressor.unit.sex === 'M' &&
                       !isAggressorPenisFreed(
                         aggressor,
@@ -950,6 +1073,10 @@ export function CombatLewdStage({
                       title={
                         f === 'shift'
                           ? 'Force victim into another pose (time scales with how far the shift is)'
+                          : f === 'shiftStance'
+                            ? 'Reposition yourself on the same victim pose (struggle gets strip-like escape boon)'
+                          : f === 'approach'
+                            ? 'Named multi-prong style for this stance (primary + hands/hips)'
                           : f === 'prep'
                             ? 'Spit, lick, smear, or anointing oil before penetrate'
                             : f === 'freePenis'
@@ -965,6 +1092,10 @@ export function CombatLewdStage({
                     >
                       {f === 'shift'
                         ? 'Shift position'
+                        : f === 'shiftStance'
+                          ? 'Shift stance'
+                        : f === 'approach'
+                          ? 'Approach…'
                         : f === 'prep'
                           ? 'Prep lube'
                           : f === 'freePenis'
@@ -994,42 +1125,6 @@ export function CombatLewdStage({
                     >
                       Penis free
                     </button>
-                  ) : null}
-                  {session.intent === 'pinSupine' && onSetAggressorMount ? (
-                    <div
-                      style={{
-                        display: 'flex',
-                        gap: 6,
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        fontSize: 10,
-                        opacity: 0.85,
-                      }}
-                    >
-                      <span>Mount</span>
-                      <button
-                        type="button"
-                        style={{
-                          ...btn,
-                          opacity:
-                            session.aggressorMount === 'mounted' ? 1 : 0.65,
-                        }}
-                        onClick={() => onSetAggressorMount('mounted')}
-                      >
-                        Mounted
-                      </button>
-                      <button
-                        type="button"
-                        style={{
-                          ...btn,
-                          opacity:
-                            session.aggressorMount === 'laying' ? 1 : 0.65,
-                        }}
-                        onClick={() => onSetAggressorMount('laying')}
-                      >
-                        Laying
-                      </button>
-                    </div>
                   ) : null}
                 </div>
               ) : null}
@@ -1118,7 +1213,9 @@ export function CombatLewdStage({
                   {(() => {
                     const worn = victim.itemsById[stack.itemId];
                     const extents = worn
-                      ? listAllowedStripExtents(victim, worn, stack.slot)
+                      ? listAllowedStripExtents(victim, worn, stack.slot, {
+                          bodyPresentation: session.bodyPresentation,
+                        })
                       : [];
                     if (extents.length === 0) {
                       return (
@@ -1126,6 +1223,11 @@ export function CombatLewdStage({
                           Blocked by outer layer — displace the garment above
                           first, or strip the outer layer (optionally with this
                           under layer concurrently).
+                          {(stack.slot === 'leg' ||
+                            stack.slot === 'underwear') &&
+                          legsClampedForStrip(session.bodyPresentation)
+                            ? ` Thighs shut — full strip of pants/panties blocked until open ≥ ${(THIGH_OPEN_CLAMP_STRIP_MAX * 100).toFixed(0)}% (aside / pull down still ok).`
+                            : ''}
                         </div>
                       );
                     }
@@ -1135,7 +1237,8 @@ export function CombatLewdStage({
                             victim,
                             stack.slot,
                             worn,
-                            ex
+                            ex,
+                            { bodyPresentation: session.bodyPresentation }
                           )
                         : null;
                       return (
@@ -1202,7 +1305,7 @@ export function CombatLewdStage({
                   <button type="button" style={btn} onClick={goBack}>
                     ← Back
                   </button>
-                  {(['hands', 'mouth', 'foot', 'penis'] as CombatLewdTouchTool[]).map(
+                  {(['hands', 'mouth', 'foot', 'penis', 'vulva'] as CombatLewdTouchTool[]).map(
                     (tool) => (
                       <button
                         key={tool}
@@ -1233,30 +1336,138 @@ export function CombatLewdStage({
                     <button type="button" style={btn} onClick={goBack}>
                       ← Back
                     </button>
-                    {touchActionsForTool(stack.tool).map((a) => (
-                      <button
-                        key={a.id}
-                        type="button"
-                        style={{
-                          ...btn,
-                          borderColor:
-                            touchActionId === a.id
-                              ? 'rgba(244,114,182,0.8)'
-                              : 'rgba(255,255,255,0.18)',
-                        }}
-                        title={a.blurb}
-                        onClick={() => setTouchActionId(a.id)}
-                      >
-                        {a.label}
-                      </button>
-                    ))}
+                    {touchActionsForTool(stack.tool, session.intent).map((a) => {
+                      const icBlock =
+                        a.id === 'intercrural'
+                          ? intercruralTouchBlockReason(
+                              session.intent,
+                              session.bodyPresentation
+                            )
+                          : null;
+                      const ok = !icBlock;
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          style={{
+                            ...(ok ? btn : btnDisabled),
+                            borderColor:
+                              touchActionId === a.id
+                                ? 'rgba(244,114,182,0.8)'
+                                : 'rgba(255,255,255,0.18)',
+                            opacity: ok ? 1 : 0.45,
+                          }}
+                          title={
+                            ok ? a.blurb : `${a.blurb} — ${icBlock}.`
+                          }
+                          disabled={!ok}
+                          onClick={() => setTouchActionId(a.id)}
+                        >
+                          {a.label}
+                          {ok ? '' : ' (pose)'}
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
-                      style={touchActionId ? btn : btnDisabled}
-                      disabled={!touchActionId}
+                      style={
+                        touchActionId &&
+                        !(
+                          touchActionId === 'intercrural' &&
+                          intercruralTouchBlockReason(
+                            session.intent,
+                            session.bodyPresentation
+                          )
+                        )
+                          ? btn
+                          : btnDisabled
+                      }
+                      disabled={
+                        !touchActionId ||
+                        (touchActionId === 'intercrural' &&
+                          !!intercruralTouchBlockReason(
+                            session.intent,
+                            session.bodyPresentation
+                          ))
+                      }
                       onClick={confirmTouch}
                     >
                       Confirm touch
+                    </button>
+                  </div>
+                  <IntensityDurationSliders
+                    intensity={intensity}
+                    duration={duration}
+                    maxDuration={Math.min(t.durationMaxSeconds, remainingSeconds)}
+                    onIntensity={setIntensity}
+                    onDuration={setDuration}
+                  />
+                </div>
+              ) : null}
+
+              {stack.tier === 'approachStyle' ? (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                      flex: 1,
+                    }}
+                  >
+                    <button type="button" style={btn} onClick={goBack}>
+                      ← Back
+                    </button>
+                    <div style={{ opacity: 0.65, fontSize: 10 }}>
+                      Named style for this stance
+                      {bodyPresentationLabel(
+                        session.intent,
+                        session.bodyPresentation
+                      )
+                        ? ` · ${bodyPresentationLabel(
+                            session.intent,
+                            session.bodyPresentation
+                          )}`
+                        : ''}
+                    </div>
+                    {approachStyles.length === 0 ? (
+                      <div style={{ opacity: 0.55 }}>
+                        No approach styles for this stance / presentation.
+                      </div>
+                    ) : (
+                      approachStyles.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          style={{
+                            ...btn,
+                            borderColor:
+                              approachStyleId === s.id
+                                ? 'rgba(244,114,182,0.8)'
+                                : 'rgba(255,255,255,0.18)',
+                          }}
+                          title={`${s.blurb}${
+                            s.tags.length ? ` · ${s.tags.join(', ')}` : ''
+                          }`}
+                          onClick={() => setApproachStyleId(s.id)}
+                        >
+                          {s.label}
+                          {s.npcUsable === false ? (
+                            <span style={{ opacity: 0.55 }}> · lab</span>
+                          ) : null}
+                          {s.tags.includes('cruel') ? (
+                            <span style={{ opacity: 0.55 }}> · cruel</span>
+                          ) : null}
+                        </button>
+                      ))
+                    )}
+                    <button
+                      type="button"
+                      style={approachStyleId ? btn : btnDisabled}
+                      disabled={!approachStyleId}
+                      onClick={confirmApproach}
+                    >
+                      Confirm approach
                     </button>
                   </div>
                   <IntensityDurationSliders
@@ -1313,30 +1524,50 @@ export function CombatLewdStage({
                     <button type="button" style={btn} onClick={goBack}>
                       ← Back
                     </button>
-                    {penetrateModesForAggressorSex(aggressorSex).map((m) => {
+                    {penetrateModesForAggressorSex(aggressorSex)
+                      .filter((m) =>
+                        penetrateModesAllowedByStance(
+                          session.aggressorStance,
+                          m.id
+                        )
+                      )
+                      .map((m) => {
                       const clothOk = canCommitPenetrateMode(victim, m.id);
+                      const presentationBlock =
+                        penetrateModePresentationBlockReason(
+                          session.aggressorStance,
+                          m.id,
+                          session.bodyPresentation
+                        );
+                      const ok = clothOk && !presentationBlock;
                       return (
                         <button
                           key={m.id}
                           type="button"
                           style={{
-                            ...(clothOk ? btn : btnDisabled),
+                            ...(ok ? btn : btnDisabled),
                             borderColor:
                               penetrateMode === m.id
                                 ? 'rgba(244,114,182,0.8)'
                                 : 'rgba(255,255,255,0.18)',
-                            opacity: clothOk ? 1 : 0.45,
+                            opacity: ok ? 1 : 0.45,
                           }}
                           title={
-                            clothOk
+                            ok
                               ? m.blurb
-                              : `${m.blurb} — blocked by clothing stack (strip / shift first).`
+                              : presentationBlock
+                                ? `${m.blurb} — ${presentationBlock}.`
+                                : `${m.blurb} — blocked by clothing stack (strip / shift first).`
                           }
-                          disabled={!clothOk}
+                          disabled={!ok}
                           onClick={() => setPenetrateMode(m.id)}
                         >
                           {m.label}
-                          {clothOk ? '' : ' (covered)'}
+                          {ok
+                            ? ''
+                            : presentationBlock
+                              ? ' (pose)'
+                              : ' (covered)'}
                         </button>
                       );
                     })}
@@ -1344,13 +1575,23 @@ export function CombatLewdStage({
                       type="button"
                       style={
                         penetrateMode &&
-                        canCommitPenetrateMode(victim, penetrateMode)
+                        canCommitPenetrateMode(victim, penetrateMode) &&
+                        !penetrateModeBlockedByPresentation(
+                          session.aggressorStance,
+                          penetrateMode,
+                          session.bodyPresentation
+                        )
                           ? btn
                           : btnDisabled
                       }
                       disabled={
                         !penetrateMode ||
-                        !canCommitPenetrateMode(victim, penetrateMode)
+                        !canCommitPenetrateMode(victim, penetrateMode) ||
+                        penetrateModeBlockedByPresentation(
+                          session.aggressorStance,
+                          penetrateMode,
+                          session.bodyPresentation
+                        )
                       }
                       onClick={confirmPenetrate}
                     >
@@ -1431,6 +1672,31 @@ export function CombatLewdStage({
                     ))}
                 </div>
               ) : null}
+
+              {stack.tier === 'shiftStance' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <button type="button" style={btn} onClick={goBack}>
+                    ← Back
+                  </button>
+                  <div style={{ opacity: 0.65 }}>
+                    Reposition yourself — victim struggle gets escape distract
+                  </div>
+                  {stanceShiftOptions.map((opt) => (
+                    <button
+                      key={opt.stance}
+                      type="button"
+                      style={btn}
+                      onClick={() => confirmShiftStance(opt.stance)}
+                    >
+                      {opt.label}
+                      <span style={{ opacity: 0.6 }}>
+                        {' '}
+                        · {opt.costSeconds.toFixed(1)}s
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </>
           )}
         </div>
@@ -1464,8 +1730,16 @@ export function CombatLewdStage({
             <div style={{ fontSize: 18, fontWeight: 650 }}>
               {session.aggressorName}
             </div>
+            <div style={{ fontSize: 13 }}>
+              {aggressorStanceDisplayLabel({
+                stance: session.aggressorStance,
+                fallbackLabel: aggressorPostureLabel(
+                  session.intent,
+                  session.aggressorMount
+                ),
+              })}
+            </div>
             <div style={{ fontSize: 12, opacity: 0.8 }}>
-              {session.aggressorMount === 'mounted' ? 'mounted' : 'laying'} ·{' '}
               {aggressorSex}
               {aggressorBerserk ? ' · berserk' : ''}
               {aggressorStunned
@@ -1516,6 +1790,17 @@ export function CombatLewdStage({
             <div style={{ fontSize: 12, opacity: 0.8 }}>
               {postureLabel(session.posture)} · facing {facing} · {victimSex}
             </div>
+            {bodyPresentationLabel(
+              session.intent,
+              session.bodyPresentation
+            ) ? (
+              <div style={{ fontSize: 11, opacity: 0.7 }}>
+                {bodyPresentationLabel(
+                  session.intent,
+                  session.bodyPresentation
+                )}
+              </div>
+            ) : null}
             <div style={{ fontSize: 11, opacity: 0.65 }}>
               will {(session.willToResist * 100).toFixed(0)}% · fear{' '}
               {fear.toFixed(0)} · escape{' '}
@@ -1707,34 +1992,39 @@ export function CombatLewdStage({
                     label={
                       session.pendingIntent?.family === 'touch'
                         ? 'Respond to touch'
-                        : session.pendingIntent?.family === 'prep'
-                          ? 'Respond to prep'
-                          : session.pendingIntent?.family === 'finish'
-                            ? 'Resist finish (spill)'
-                            : session.pendingIntent?.family === 'bringOver'
-                              ? 'Resist bring-over (deny)'
-                              : session.pendingIntent?.family === 'penetrate'
-                                ? 'Resist penetrate'
-                                : session.pendingIntent?.family === 'strip'
-                                  ? 'Resist strip'
-                                  : 'Resist act'
+                        : session.pendingIntent?.family === 'approach'
+                          ? 'Respond to approach'
+                          : session.pendingIntent?.family === 'prep'
+                            ? 'Respond to prep'
+                            : session.pendingIntent?.family === 'finish'
+                              ? 'Resist finish (spill)'
+                              : session.pendingIntent?.family === 'bringOver'
+                                ? 'Resist bring-over (deny)'
+                                : session.pendingIntent?.family === 'penetrate'
+                                  ? 'Resist penetrate'
+                                  : session.pendingIntent?.family === 'strip'
+                                    ? 'Resist strip'
+                                    : 'Resist act'
                     }
                     available={
                       session.pendingIntent?.family === 'touch' ||
-                      session.pendingIntent?.family === 'prep'
+                      session.pendingIntent?.family === 'prep' ||
+                      session.pendingIntent?.family === 'approach'
                         ? avail('respond')
                         : avail('resist')
                     }
                     reason={
                       session.pendingIntent?.family === 'touch' ||
-                      session.pendingIntent?.family === 'prep'
+                      session.pendingIntent?.family === 'prep' ||
+                      session.pendingIntent?.family === 'approach'
                         ? opt('respond')?.reason
                         : opt('resist')?.reason
                     }
                     onClick={() => {
                       if (
                         session.pendingIntent?.family === 'touch' ||
-                        session.pendingIntent?.family === 'prep'
+                        session.pendingIntent?.family === 'prep' ||
+                        session.pendingIntent?.family === 'approach'
                       ) {
                         setVictimMenu({ tier: 'respond' });
                         return;
@@ -1830,7 +2120,11 @@ export function CombatLewdStage({
                   </button>
                   <div style={{ opacity: 0.7, fontSize: 10, marginBottom: 4 }}>
                     Respond to{' '}
-                    {session.pendingIntent?.family === 'prep' ? 'prep' : 'touch'}
+                    {session.pendingIntent?.family === 'prep'
+                      ? 'prep'
+                      : session.pendingIntent?.family === 'approach'
+                        ? 'approach'
+                        : 'touch'}
                   </div>
                   {touchPrepRespondOptions.map((optRow) => (
                     <button
@@ -1998,7 +2292,8 @@ export function CombatLewdStage({
           {midActCheck &&
           session.pendingIntent &&
           (session.pendingIntent.family === 'touch' ||
-            session.pendingIntent.family === 'penetrate')
+            session.pendingIntent.family === 'penetrate' ||
+            session.pendingIntent.family === 'approach')
             ? ` · mid-act ${session.pendingIntent.durationSeconds.toFixed(1)}s left`
             : session.retelegraphAtSeconds != null && !session.actContinuation
               ? ` · ${session.retelegraphAtSeconds.toFixed(1)}s to mid-act check`

@@ -25,7 +25,12 @@ import {
   type EncounterArousalState,
 } from './encounterArousal';
 import { eroticMemoryFreshness01 } from './eroticMemory';
-import { dischargeOnClimax, type FluidDischargeEvent } from './fluidDischarge';
+import {
+  dischargesIncludeSquirt,
+  dischargesOnClimax,
+  femaleClimaxVolumeInputFromUnit,
+  type FluidDischargeEvent,
+} from './fluidDischarge';
 import {
   applyDischargesToRecipientSoil,
   applyMaleOwnCrotchFluid,
@@ -38,6 +43,12 @@ import {
   type ResolvedChannel,
 } from './lewdChannels';
 import { LEWD_TUNING as T } from './lewdTuning';
+import {
+  accrueAttentiveFocusSeconds,
+  buildHybridGateInput,
+  resolveHybridClimaxStreams,
+  type OrgasmIntensityResult,
+} from './orgasmIntensity';
 import { preferencePsychContribution } from './preferencePsych';
 import { nudgeStandingLust } from './lustDrive';
 import {
@@ -121,6 +132,9 @@ export interface MasturbationBeatResult {
   bandLabel: string;
   arousalHardBlocked: boolean;
   arousalSoftUnready: boolean;
+  /** Lab-visible orgasm intensity when tipped this beat (♀). */
+  orgasmIntensity?: OrgasmIntensityResult;
+  climaxStreamNote?: string | null;
 }
 
 function relationship01FromBond(bond: BondSnapshot): number {
@@ -376,6 +390,7 @@ export function resolveMasturbationBeat(
     violation: false,
     estrogen: hormones?.estrogen,
     testosterone: hormones?.testosterone,
+    dispositionUnit: unit,
     hypersensStimIntensity: allowGains
       ? Math.max(0, ...resolved.map((r) => (r.overstep ? r.channel.intensity : 0)))
       : 0,
@@ -475,26 +490,67 @@ export function resolveMasturbationBeat(
 
   const lustFrom = working.lewdStats.dynamic.lust ?? 0;
   let lustTo = lustFrom;
+  const focusSeconds = accrueAttentiveFocusSeconds(
+    encounter.attentiveFocusSeconds,
+    Math.max(0.5, holdSeconds),
+    channels.map((c) => c.targetPart)
+  );
+  let squirtPeakSpent = !!encounter.squirtPeakSpent;
+  let orgasmIntensity: OrgasmIntensityResult | undefined;
+  let climaxStreamNote: string | null = null;
+
   if (next.climaxed) {
-    discharges.push(
-      dischargeOnClimax({
+    if (unit.sex === 'F') {
+      const gate = buildHybridGateInput({
+        tipPush: next.tipPush,
+        edgeAtClimax: next.edgeAtClimax,
+        arousalAtClimax: next.arousalAtClimax,
+        climaxCountAfter: next.climaxCount,
+        attentiveFocusSeconds: focusSeconds,
+        squirtPeakSpent,
+        discomfortPsych: next.discomfortPsych,
+        channels: resolved.map((r) => ({
+          targetPart: r.channel.targetPart,
+          intensityMatch: r.stimulation.intensityMatch,
+          preferenceDebt01: r.preferenceDebt01,
+          psychQuality: r.psychQuality,
+          physioQuality: r.physioQuality,
+        })),
+        beatQuality01,
+      });
+      const gateResult = resolveHybridClimaxStreams(gate);
+      orgasmIntensity = gateResult.intensity;
+      climaxStreamNote = gateResult.note;
+      const climaxEvts = dischargesOnClimax({
         unitId: unit.id,
         sex: unit.sex,
         climaxCountAfter: next.climaxCount,
         role: 'recipient',
-        female:
-          unit.sex === 'F'
-            ? {
-                edgeAtClimax: next.edgeAtClimax,
-                arousalAtClimax: next.arousalAtClimax,
-                climaxCountAfter: next.climaxCount,
-                lubricationRate01: bodily?.lubricationRate01 ?? 0.7,
-                orificeWet01,
-              }
-            : undefined,
-      })
-    );
-    if (unit.sex === 'M') {
+        gateResult,
+        female: femaleClimaxVolumeInputFromUnit(
+          unit,
+          {
+            edgeAtClimax: next.edgeAtClimax,
+            arousalAtClimax: next.arousalAtClimax,
+            climaxCountAfter: next.climaxCount,
+          },
+          {
+            lubricationRate01: bodily?.lubricationRate01 ?? 0.7,
+            orificeWet01,
+          }
+        ),
+      });
+      if (dischargesIncludeSquirt(climaxEvts)) squirtPeakSpent = true;
+      discharges.push(...climaxEvts);
+    } else {
+      discharges.push(
+        ...dischargesOnClimax({
+          unitId: unit.id,
+          sex: unit.sex,
+          climaxCountAfter: next.climaxCount,
+          role: 'recipient',
+        })
+      );
       const semenEvt = discharges.find(
         (d) =>
           d.fromId === unit.id &&
@@ -552,7 +608,22 @@ export function resolveMasturbationBeat(
     soloPsychBase,
     erogenous,
     fantasy: fantasyBreak,
-    encounter: next,
+    encounter: {
+      arousal: next.arousal,
+      edge: next.edge,
+      discomfort: next.discomfort,
+      discomfortPhys: next.discomfortPhys,
+      discomfortPsych: next.discomfortPsych,
+      climaxCount: next.climaxCount,
+      receptivity: next.receptivity,
+      refractorySecondsRemaining: next.refractorySecondsRemaining,
+      orgasmSecondsRemaining: next.orgasmSecondsRemaining ?? 0,
+      erection01: next.erection01 ?? 0,
+      posture: next.posture ?? encounter.posture ?? 'standing',
+      fluidDeposits: encounter.fluidDeposits ?? [],
+      attentiveFocusSeconds: focusSeconds,
+      squirtPeakSpent,
+    },
     climaxed: next.climaxed,
     discharges,
     ambientLubrication,
@@ -566,6 +637,8 @@ export function resolveMasturbationBeat(
     bandLabel: outcomeLabel(band),
     arousalHardBlocked: hardBlocked,
     arousalSoftUnready: softUnready,
+    orgasmIntensity,
+    climaxStreamNote,
   };
 }
 

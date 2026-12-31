@@ -165,6 +165,7 @@ export function resolveLewdUnarmedStrike(input: {
   const result = resolveBasicAttack(input.attacker, input.defender, aim, {
     forceUnarmed: input.unarmedKind,
     hitRatioOverride,
+    woundFear: false,
     blockOutcome: 'skip',
     skipStunDisarm: true,
     critMultiplier: input.crit ? 1.5 : 1,

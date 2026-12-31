@@ -12,7 +12,10 @@ import {
 } from './data/detailedPlaceholderCharacters';
 import { getCombatCastInventory } from './data/starters/combatCastInventory';
 import { buildCastRelationshipGraph } from './data/social/castRelationshipSeeds';
-import { SOCIAL_TASK_TEMPLATES } from './data/social/socialLabScaffold';
+import {
+  SOCIAL_TASK_TEMPLATES,
+  relieveSelfMinutes,
+} from './data/social/socialLabScaffold';
 import { useGameStore } from './store/gameStore';
 import {
   WEATHER_SKIES,
@@ -20,10 +23,30 @@ import {
   formatWeatherSkyLabel,
   type WeatherSky,
 } from './types/world';
+import { forceWeatherSky } from './utils/world/advanceWeather';
 import {
-  advanceWeather,
-  forceWeatherSky,
-} from './utils/world/advanceWeather';
+  advanceWorldClock,
+  overworldStepHook,
+  overworldSteps,
+  passageSlices,
+  worldSecondsFromWeather,
+} from './utils/world/worldClock';
+import { formatNotice } from './utils/world/timeNotice';
+import {
+  closeZoomed,
+  noteZoomed,
+  openZoomed,
+  spendZoomed,
+  type ZoomCloseReason,
+  type ZoomedSession,
+} from './utils/world/zoomedTime';
+import {
+  beginCombat,
+  markRouted,
+  resolveCombatTurn,
+  type CombatClock,
+} from './utils/world/combatClock';
+import { roadBlockLabel } from './utils/world/roadDay';
 import {
   advanceBodyTemperature,
   describeBodyTempComfort,
@@ -110,12 +133,30 @@ import {
   advanceFluidSoil,
   deriveSoilCues,
 } from './utils/lewd/fluidSoil';
+import { applySocialDampnessForPassTime } from './utils/lewd/socialDampnessPulse';
+import { describeDampnessPresentation } from './utils/social/dampnessPresentation';
 import {
   equipStubPeriodCloth,
   periodClothBleedThroughReport,
   unequipPeriodCloth,
 } from './utils/lewd/overworldDischarge';
 import { progressTaskBoard } from './utils/social/applyTaskPlan';
+import { advanceBowel, bowelFillFor } from './utils/social/bowelFill';
+import { bladderFillAny } from './utils/lewd/bladderFill';
+import {
+  errandsFrozenByRelief,
+  planSelfRelief,
+} from './utils/social/planSelfRelief';
+import { FoodPantryStrip } from './components/FoodPantryStrip';
+import {
+  addTraveler,
+  advancePartyHunger,
+  companyIdsFor,
+  createStarterPantry,
+  removeTraveler,
+  ROAD_START_ID,
+  satietyFor,
+} from './utils/social/partyPantry';
 import {
   describeSocialTaskEffects,
   describeSocialTaskFlags,
@@ -279,7 +320,10 @@ function CollapsibleLabSection({
 function PassTimeBar({
   onPassHours,
 }: {
-  onPassHours: (hours: number, opts?: { sleeping?: boolean }) => void;
+  onPassHours: (
+    hours: number,
+    opts?: { sleeping?: boolean; totalSeconds?: number; preface?: string[]; settle?: boolean }
+  ) => void;
 }) {
   return (
     <section style={{ ...cardStyle, marginBottom: 0 }}>
@@ -296,6 +340,7 @@ function PassTimeBar({
           <h2 style={{ margin: 0, fontSize: '1.1rem', color: '#7dd3fc' }}>Pass Time</h2>
           <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.6 }}>
             Shared camp clock — weather, cloth, body, pressures, emotions, tasks, relationships.
+            An open scene or battle holds this clock.
           </p>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -326,6 +371,60 @@ function PassTimeBar({
             Sleep 8 h
           </button>
         </div>
+      </div>
+    </section>
+  );
+}
+
+function SceneClockStrip({
+  worldSeconds,
+  zoom,
+  combat,
+  onOccupy,
+  onSpendMinute,
+  onEnd,
+  onCombatTurn,
+  onRout,
+}: {
+  worldSeconds: number;
+  zoom: ZoomedSession | null;
+  combat: CombatClock | null;
+  onOccupy: () => void;
+  onSpendMinute: () => void;
+  onEnd: () => void;
+  onCombatTurn: () => void;
+  onRout: () => void;
+}) {
+  const scene =
+    zoom == null
+      ? 'No scene is open.'
+      : `Scene open · ${Math.floor(zoom.spentSeconds / 60)} min ${zoom.spentSeconds % 60} s of ${zoom.budgetSeconds / 60} min.`;
+  const battle =
+    combat == null
+      ? 'No battle is open.'
+      : `Battle ${combat.ended} · ${combat.turnsResolved} turn${combat.turnsResolved === 1 ? '' : 's'}.`;
+  return (
+    <section style={{ ...cardStyle, marginBottom: 0 }} data-scene-clock={worldSeconds}>
+      <h2 style={{ margin: 0, fontSize: '1.1rem', color: '#7dd3fc' }}>Scene clock</h2>
+      <p style={{ margin: '4px 0 10px', fontSize: 12, opacity: 0.7 }} data-world-seconds={worldSeconds}>
+        World t {worldSeconds}s · {scene} {battle}
+      </p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <button type="button" style={smallBtn} onClick={onOccupy}>
+          Be occupied
+        </button>
+        <button type="button" style={smallBtn} onClick={onSpendMinute}>
+          Spend 1 min
+        </button>
+        <button type="button" style={smallBtn} onClick={onEnd}>
+          End
+        </button>
+        <button type="button" style={smallBtn} onClick={onCombatTurn}>
+          Combat turn
+        </button>
+        <button type="button" style={smallBtn} onClick={onRout}>
+          Rout
+        </button>
       </div>
     </section>
   );
@@ -461,6 +560,7 @@ function WeatherPanel({
   onWarmCare: () => void;
 }) {
   const weather = useGameStore((s) => s.gameState.worldWeather);
+  const worldSeconds = useGameStore((s) => s.gameState.worldSeconds);
   const exposure = useMemo(
     () => assessWeatherExposure(unit, weather, { sheltered, itemsById }),
     [unit, weather, sheltered, itemsById]
@@ -495,7 +595,7 @@ function WeatherPanel({
       </p>
       <div style={{ fontSize: 13, lineHeight: 1.55, marginBottom: 12 }}>
         Day <strong>{weather.dayIndex}</strong> · {formatClockHour(weather.hour)} (
-        {weather.hour.toFixed(2)}h)
+        {weather.hour.toFixed(2)}h) · {roadBlockLabel(weather.hour)} · t {worldSeconds}s
         <br />
         Sky <strong>{formatWeatherSkyLabel(weather.sky)}</strong> · ambient{' '}
         <strong>{weather.ambientF.toFixed(1)}°F</strong> · wind{' '}
@@ -834,6 +934,9 @@ function EmotionsPanel({
     love: '#f9a8d4',
     surprise: '#67e8f9',
     arousal: '#e879f9',
+    shock: '#a5b4fc',
+    triumph: '#fbbf24',
+    vulnerability: '#f0abfc',
     embarrassment: '#fdba74',
   };
 
@@ -1288,9 +1391,11 @@ function TasksPanel({
             <span style={{ opacity: 0.5 }}>
               {' '}
               · catalog {task.minParticipants}–{task.maxParticipants}
-              {task.timeCostMinutes != null
-                ? ` · ~${task.timeCostMinutes} min`
-                : ''}
+              {task.id === 'relieve_self'
+                ? ` · ${relieveSelfMinutes(primary.sex)} min`
+                : task.timeCostMinutes != null
+                  ? ` · ~${task.timeCostMinutes} min`
+                  : ''}
               {task.requiresPartner ? ' · needs partner' : ''}
               {` · genderCode ${task.feel.genderCode.toFixed(2)}`}
             </span>
@@ -1674,12 +1779,19 @@ function SocialLab() {
   const [taskId, setTaskId] = useState(SOCIAL_TASK_TEMPLATES[0]?.id ?? 'gather_firewood');
   const [taskLog, setTaskLog] = useState<string[]>([]);
   const [taskBoard, setTaskBoard] = useState<TaskAssignment[]>([]);
+  const [pantry, setPantry] = useState(() => createStarterPantry());
+  const [company, setCompany] = useState<Record<string, DetailedUnit>>(() => {
+    const unit = cloneWardrobe(ROAD_START_ID)?.unit;
+    return unit ? { [unit.id]: unit } : {};
+  });
   const [relGraph, setRelGraph] = useState<RelationshipGraph>(() =>
     buildCastRelationshipGraph(listDetailedCharacters())
   );
   const [compareBlend, setCompareBlend] = useState(true);
   const [flipSexPreview, setFlipSexPreview] = useState(false);
   const [sheltered, setSheltered] = useState(false);
+  const [zoom, setZoom] = useState<ZoomedSession | null>(null);
+  const [combat, setCombat] = useState<CombatClock | null>(null);
 
   useEffect(() => {
     const w = cloneWardrobe(primaryId);
@@ -1819,325 +1931,464 @@ function SocialLab() {
 
   const onScrubHour = (hour: number) => {
     const w = gameState.worldWeather;
+    const weather = forceWeatherSky({ ...w, hour }, w.sky);
     setGameState({
       ...gameState,
-      worldWeather: forceWeatherSky({ ...w, hour }, w.sky),
+      worldWeather: weather,
+      worldSeconds: worldSecondsFromWeather(weather.dayIndex, weather.hour),
     });
     pushTaskLog(`Clock scrubbed → ${formatClockHour(hour)}.`);
   };
 
-  const onPassHours = (hours: number, opts?: { sleeping?: boolean }) => {
+  const onPassHours = (
+    hours: number,
+    opts?: { sleeping?: boolean; totalSeconds?: number; preface?: string[]; settle?: boolean }
+  ) => {
     if (!primary) return;
-    // Weather → garment wet → body temp → cold illness → other physio.
-    const nextWeather = advanceWeather(gameState.worldWeather, hours, {
-      sleeping: opts?.sleeping,
-    });
-    setGameState({ ...gameState, worldWeather: nextWeather });
-    const exposureOpts = {
-      sheltered: sheltered || !!opts?.sleeping,
-      itemsById: primaryItemsById,
-    };
-    const exposure = assessWeatherExposure(primary, nextWeather, exposureOpts);
-    pushTaskLog(
-      `Weather → day ${nextWeather.dayIndex} ${formatClockHour(nextWeather.hour)} · ${formatWeatherSkyLabel(nextWeather.sky)} · ${nextWeather.ambientF.toFixed(0)}°F (effective ${exposure.effectiveAmbientF.toFixed(0)}°F · wet ${(exposure.wetPressure01 * 100).toFixed(0)}%).`
-    );
-
-    const heatBefore = readBodyTemp(primary).heatStress01;
-    const garment = advanceGarmentWetness(primary, hours, exposure, {
-      sheltered: exposureOpts.sheltered,
-      heatStress01: heatBefore,
-      itemsById: primaryItemsById,
-      precip01: nextWeather.precip01,
-      wind01: nextWeather.wind01,
-    });
-    setPrimaryItemsById({ ...garment.itemsById });
-    if (garment.summary) {
-      pushTaskLog(`${primary.name} cloth · ${garment.summary}`);
-    }
-
-    const bodyTempResult = advanceBodyTemperature(primary, hours, exposure, {
-      sleeping: opts?.sleeping,
-      evaporativeChillF: garment.evaporativeChillF,
-    });
-    if (bodyTempResult.summary) {
-      pushTaskLog(`${primary.name} temp · ${bodyTempResult.summary}`);
-    }
-
-    const coldIll = advanceColdIllness(bodyTempResult.unit, hours, {
-      sleeping: opts?.sleeping,
-      sheltered: exposureOpts.sheltered,
-      feltAmbientF: bodyTempResult.feltAmbientF,
-      wornEnvWet01: garment.wornEnvWet01,
-    });
-    if (coldIll.summary) {
-      pushTaskLog(`${primary.name} illness · ${coldIll.summary}`);
-    }
-
-    const cycleBefore = hormonesForUnit(coldIll.unit);
-    const prevCycleHour =
-      coldIll.unit.lewdStats.dynamic.ovulationCycleCurrent ?? 0;
-    const result = driftDurablePressures(coldIll.unit, hours);
-    const physio = advanceFemalePhysiology(result.unit, hours);
-    const lusted = advanceStandingLust(physio.unit, hours);
-    const repro = advanceReproduction(lusted.unit, hours, {
-      prevCycleHour,
-    });
-    const afterSoil = advanceFluidSoil(repro.unit, hours, {
-      sleeping: opts?.sleeping,
-    });
-    setPrimary(afterSoil);
-
-    let nextPartner = partner;
-    let partnerShiftSummary = '';
-    if (partner) {
-      const partnerExposure = assessWeatherExposure(partner, nextWeather, {
-        sheltered: exposureOpts.sheltered,
-        itemsById: partnerItemsById,
-      });
-      const partnerHeat = readBodyTemp(partner).heatStress01;
-      const partnerGarment = advanceGarmentWetness(
-        partner,
-        hours,
-        partnerExposure,
-        {
-          sheltered: exposureOpts.sheltered,
-          heatStress01: partnerHeat,
-          itemsById: partnerItemsById,
-          precip01: nextWeather.precip01,
-          wind01: nextWeather.wind01,
-        }
+    const sceneOpen = zoom != null;
+    const battleOpen = combat != null && combat.ended === 'ongoing';
+    if (!opts?.settle && (sceneOpen || battleOpen)) {
+      pushTaskLog(
+        sceneOpen
+          ? 'A scene is open. End it before the camp clock moves.'
+          : 'A battle is open. Rout it before the camp clock moves.'
       );
-      setPartnerItemsById({ ...partnerGarment.itemsById });
-      const partnerTemp = advanceBodyTemperature(
-        partner,
-        hours,
-        partnerExposure,
-        {
-          sleeping: opts?.sleeping,
-          evaporativeChillF: partnerGarment.evaporativeChillF,
+      return;
+    }
+    const totalSeconds = opts?.totalSeconds ?? Math.round(hours * 3600);
+    const steps = opts?.settle ? passageSlices(totalSeconds) : overworldSteps(totalSeconds);
+    const sleeping = !!opts?.sleeping;
+    const exposureSheltered = sheltered || sleeping;
+    const cycleAtStart = hormonesForUnit(primary);
+    const pressureAtStart = snapshotDurablePressures(primary);
+    const lines: string[] = [];
+    const reproBits: string[] = [];
+    let weather = gameState.worldWeather;
+    let worldSeconds = gameState.worldSeconds;
+    let lived = primary;
+    let livedPartner = partner;
+    let primaryGear = primaryItemsById;
+    let partnerGear = partnerItemsById;
+    let board = taskBoard;
+    let purse = pantry;
+    let graph = relGraph;
+    let companyMap: Record<string, DetailedUnit> = { ...company };
+    let lastCloth = '';
+    let lastPartnerCloth = '';
+    let lastSoil = '';
+    let lastTemp = '';
+    let lastPartnerTemp = '';
+    let lastIllness = '';
+    let lastPartnerIllness = '';
+
+    for (let i = 0; i < steps.length; i++) {
+      const stepSeconds = steps[i];
+      const stepHours = stepSeconds / 3600;
+      const stepHour = weather.hour;
+      const skyBefore = weather.sky;
+      const clock = advanceWorldClock(weather, worldSeconds, stepSeconds, {
+        sleeping,
+      });
+      weather = clock.weather;
+      worldSeconds = clock.worldSeconds;
+      const exposureOpts = {
+        sheltered: exposureSheltered,
+        itemsById: primaryGear,
+      };
+      const exposure = assessWeatherExposure(lived, weather, exposureOpts);
+      if (weather.sky !== skyBefore) {
+        lines.push(
+          `Weather → day ${weather.dayIndex} ${formatClockHour(weather.hour)} · ${formatWeatherSkyLabel(weather.sky)} · ${weather.ambientF.toFixed(0)}°F (effective ${exposure.effectiveAmbientF.toFixed(0)}°F · wet ${(exposure.wetPressure01 * 100).toFixed(0)}%).`
+        );
+      }
+
+      const heatBefore = readBodyTemp(lived).heatStress01;
+      const garment = advanceGarmentWetness(lived, stepHours, exposure, {
+        sheltered: exposureSheltered,
+        heatStress01: heatBefore,
+        itemsById: primaryGear,
+        precip01: weather.precip01,
+        wind01: weather.wind01,
+      });
+      primaryGear = garment.itemsById;
+      if (garment.summary && garment.summary !== lastCloth) {
+        lastCloth = garment.summary;
+        lines.push(`${lived.name} cloth · ${garment.summary}`);
+      }
+
+      const bodyTempResult = advanceBodyTemperature(lived, stepHours, exposure, {
+        sleeping,
+        evaporativeChillF: garment.evaporativeChillF,
+      });
+      if (bodyTempResult.summary && bodyTempResult.summary !== lastTemp) {
+        lastTemp = bodyTempResult.summary;
+        lines.push(`${lived.name} temp · ${bodyTempResult.summary}`);
+      }
+
+      const coldIll = advanceColdIllness(bodyTempResult.unit, stepHours, {
+        sleeping,
+        sheltered: exposureSheltered,
+        feltAmbientF: bodyTempResult.feltAmbientF,
+        wornEnvWet01: garment.wornEnvWet01,
+      });
+      if (coldIll.summary && coldIll.summary !== lastIllness) {
+        lastIllness = coldIll.summary;
+        lines.push(`${lived.name} illness · ${coldIll.summary}`);
+      }
+
+      const cycleBefore = hormonesForUnit(coldIll.unit);
+      const prevCycleHour =
+        coldIll.unit.lewdStats.dynamic.ovulationCycleCurrent ?? 0;
+      const drifted = driftDurablePressures(coldIll.unit, stepHours);
+      const physio = advanceFemalePhysiology(drifted.unit, stepHours);
+      const lusted = advanceStandingLust(physio.unit, stepHours);
+      const repro = advanceReproduction(lusted.unit, stepHours, {
+        prevCycleHour,
+      });
+      let afterSoil = advanceFluidSoil(repro.unit, stepHours, { sleeping });
+      if (!sleeping) {
+        const damp = applySocialDampnessForPassTime(afterSoil, stepHours);
+        afterSoil = damp.unit;
+        if (damp.note) lines.push(`${lived.name} ${damp.note}`);
+      }
+      const stepShift = describeCycleShift({
+        before: cycleBefore,
+        after: physio.hormones,
+        lengthDays: lived.lewdStats.static.ovulationCycleLength || 28,
+        lustFrom: lusted.lustFrom,
+        lustTo: lusted.lustTo,
+      });
+      if (stepShift.changed) lines.push(`${lived.name} cycle · ${stepShift.summary}`);
+      const soilNow = deriveSoilCues(afterSoil).summary;
+      if (soilNow !== 'clean' && soilNow !== lastSoil) {
+        lastSoil = soilNow;
+        lines.push(`${lived.name} soil · ${soilNow}`);
+      }
+      if (repro.ovumSpawned) reproBits.push('ovum released');
+      if (repro.ovumExpired) reproBits.push('ovum expired');
+      if (repro.conceived) reproBits.push(repro.conceptionNote ?? 'conceived');
+
+      if (livedPartner) {
+        const partnerExposure = assessWeatherExposure(livedPartner, weather, {
+          sheltered: exposureSheltered,
+          itemsById: partnerGear,
+        });
+        const partnerHeat = readBodyTemp(livedPartner).heatStress01;
+        const partnerGarment = advanceGarmentWetness(
+          livedPartner,
+          stepHours,
+          partnerExposure,
+          {
+            sheltered: exposureSheltered,
+            heatStress01: partnerHeat,
+            itemsById: partnerGear,
+            precip01: weather.precip01,
+            wind01: weather.wind01,
+          }
+        );
+        partnerGear = partnerGarment.itemsById;
+        if (partnerGarment.summary && partnerGarment.summary !== lastPartnerCloth) {
+          lastPartnerCloth = partnerGarment.summary;
+          lines.push(`${livedPartner.name} cloth · ${partnerGarment.summary}`);
         }
+        const partnerTemp = advanceBodyTemperature(
+          livedPartner,
+          stepHours,
+          partnerExposure,
+          {
+            sleeping,
+            evaporativeChillF: partnerGarment.evaporativeChillF,
+          }
+        );
+        if (partnerTemp.summary && partnerTemp.summary !== lastPartnerTemp) {
+          lastPartnerTemp = partnerTemp.summary;
+          lines.push(`${livedPartner.name} temp · ${partnerTemp.summary}`);
+        }
+        const partnerCold = advanceColdIllness(partnerTemp.unit, stepHours, {
+          sleeping,
+          sheltered: exposureSheltered,
+          feltAmbientF: partnerTemp.feltAmbientF,
+          wornEnvWet01: partnerGarment.wornEnvWet01,
+        });
+        if (partnerCold.summary && partnerCold.summary !== lastPartnerIllness) {
+          lastPartnerIllness = partnerCold.summary;
+          lines.push(`${livedPartner.name} illness · ${partnerCold.summary}`);
+        }
+        const partnerPrevHour =
+          partnerCold.unit.lewdStats.dynamic.ovulationCycleCurrent ?? 0;
+        const partnerDrift = driftDurablePressures(partnerCold.unit, stepHours);
+        const partnerPhysio = advanceFemalePhysiology(partnerDrift.unit, stepHours);
+        const partnerLust = advanceStandingLust(partnerPhysio.unit, stepHours);
+        const partnerRepro = advanceReproduction(partnerLust.unit, stepHours, {
+          prevCycleHour: partnerPrevHour,
+        });
+        livedPartner = advanceFluidSoil(partnerRepro.unit, stepHours, { sleeping });
+        if (!sleeping) {
+          const pDamp = applySocialDampnessForPassTime(livedPartner, stepHours);
+          livedPartner = pDamp.unit;
+          if (pDamp.note) lines.push(`${livedPartner.name} ${pDamp.note}`);
+        }
+      }
+
+      afterSoil = advanceBowel(afterSoil, stepHours);
+      if (livedPartner) livedPartner = advanceBowel(livedPartner, stepHours);
+      const reliefRoster = [afterSoil];
+      if (livedPartner && livedPartner.id !== afterSoil.id) reliefRoster.push(livedPartner);
+      const relief = planSelfRelief({
+        units: reliefRoster,
+        board,
+        hour: stepHour,
+        sleeping,
+        combat: false,
+      });
+      for (const line of relief.lines) lines.push(line);
+      if (relief.assignments.length > 0) board = [...board, ...relief.assignments];
+
+      const unitsById: Record<string, DetailedUnit> = { ...companyMap };
+      unitsById[afterSoil.id] = afterSoil;
+      if (livedPartner) unitsById[livedPartner.id] = livedPartner;
+
+      const passMinutes = passHoursToTaskMinutes(stepHours);
+      const frozenErrands = errandsFrozenByRelief(board);
+      const movingBoard = board.filter((assignment) => !frozenErrands.has(assignment.id));
+      const taskTick = progressTaskBoard(
+        movingBoard,
+        {
+          unitsById,
+          relationships: graph,
+          pantry: purse,
+          camp: {
+            precip01: weather.precip01,
+            surfaceWet01: weather.surfaceWet01,
+          },
+        },
+        passMinutes
       );
-      const partnerCold = advanceColdIllness(partnerTemp.unit, hours, {
-        sleeping: opts?.sleeping,
-        sheltered: exposureOpts.sheltered,
-        feltAmbientF: partnerTemp.feltAmbientF,
-        wornEnvWet01: partnerGarment.wornEnvWet01,
-      });
-      const partnerBefore = hormonesForUnit(partnerCold.unit);
-      const partnerPrevHour =
-        partnerCold.unit.lewdStats.dynamic.ovulationCycleCurrent ?? 0;
-      const partnerDrift = driftDurablePressures(partnerCold.unit, hours);
-      const partnerPhysio = advanceFemalePhysiology(partnerDrift.unit, hours);
-      const partnerLust = advanceStandingLust(partnerPhysio.unit, hours);
-      const partnerRepro = advanceReproduction(partnerLust.unit, hours, {
-        prevCycleHour: partnerPrevHour,
-      });
-      nextPartner = advanceFluidSoil(partnerRepro.unit, hours, {
-        sleeping: opts?.sleeping,
-      });
-      setPartner(nextPartner);
-      const pLen = partner.lewdStats.static.ovulationCycleLength || 28;
-      const pShift = describeCycleShift({
-        before: partnerBefore,
-        after: partnerPhysio.hormones,
-        lengthDays: pLen,
-        lustFrom: partnerLust.lustFrom,
-        lustTo: partnerLust.lustTo,
-      });
-      const pSoil = deriveSoilCues(nextPartner);
-      const pTempNote = partnerTemp.summary ? partnerTemp.summary : '';
-      const pClothNote = partnerGarment.summary ? partnerGarment.summary : '';
-      const pIllNote = partnerCold.summary ? partnerCold.summary : '';
-      if (
-        pShift.changed ||
-        pSoil.wantsBath ||
-        pSoil.soiledPanty ||
-        pTempNote ||
-        pClothNote ||
-        pIllNote
-      ) {
-        partnerShiftSummary = ` || ${partner.name}: ${[pClothNote, pTempNote, pIllNote, pShift.changed ? pShift.summary : '', pSoil.summary !== 'clean' ? pSoil.summary : ''].filter(Boolean).join(' · ')}`;
+      board = [
+        ...taskTick.board,
+        ...board.filter((assignment) => frozenErrands.has(assignment.id)),
+      ];
+      for (const line of taskTick.log) lines.push(line);
+      if (taskTick.flags.length > 0) {
+        lines.push(`Task flags: ${[...new Set(taskTick.flags)].join(', ')}`);
+      }
+      let afterTasks = taskTick.state.unitsById[afterSoil.id] ?? afterSoil;
+      if (livedPartner) {
+        livedPartner = taskTick.state.unitsById[livedPartner.id] ?? livedPartner;
+      }
+      purse = taskTick.state.pantry ?? purse;
+      const live: Record<string, DetailedUnit> = {
+        ...companyMap,
+        ...taskTick.state.unitsById,
+      };
+      const hungerRoster = companyIdsFor(purse)
+        .map((id) => live[id])
+        .filter((unit): unit is DetailedUnit => !!unit);
+      const hunger = advancePartyHunger(hungerRoster, purse, stepHours);
+      purse = hunger.pantry;
+      for (const line of hunger.notes) lines.push(line);
+      for (const unit of hunger.units) companyMap[unit.id] = unit;
+      if (companyMap[afterTasks.id]) afterTasks = companyMap[afterTasks.id];
+      if (livedPartner && companyMap[livedPartner.id]) {
+        livedPartner = companyMap[livedPartner.id];
+      }
+
+      unitsById[afterTasks.id] = afterTasks;
+      if (livedPartner) unitsById[livedPartner.id] = livedPartner;
+      const relResult = driftShortTermRelationships(graph, stepHours, unitsById);
+      graph = relResult.graph;
+      const crystalPress = applyPressureCrystalNudges(
+        unitsById,
+        relResult.pressureDeltas
+      );
+      let crystalPrimary = crystalPress.unitsById[afterTasks.id] ?? afterTasks;
+      if (livedPartner) {
+        livedPartner = crystalPress.unitsById[livedPartner.id] ?? livedPartner;
+      }
+      const emoPrimary = driftEmotionsAndApplyPressures(crystalPrimary, stepHours);
+      lived = emoPrimary.unit;
+      if (livedPartner) {
+        livedPartner = driftEmotionsAndApplyPressures(livedPartner, stepHours).unit;
+      }
+      if (companyMap[lived.id]) companyMap[lived.id] = lived;
+      if (livedPartner && companyMap[livedPartner.id]) {
+        companyMap[livedPartner.id] = livedPartner;
+      }
+
+      const opened = overworldStepHook(i, stepSeconds);
+      if (opened !== 'continue') {
+        lines.push(`The skip stops. A ${opened.layer} scene takes the clock.`);
+        break;
       }
     }
 
-    const unitsById: Record<string, DetailedUnit> = {
-      [afterSoil.id]: afterSoil,
-    };
-    if (nextPartner) unitsById[nextPartner.id] = nextPartner;
+    setGameState({ ...gameState, worldWeather: weather, worldSeconds });
+    setPrimaryItemsById(primaryGear);
+    setPartnerItemsById(partnerGear);
+    setTaskBoard(board);
+    setPantry(purse);
+    setCompany(companyMap);
+    setRelGraph(graph);
+    setPrimary(lived);
+    if (livedPartner) setPartner(livedPartner);
 
-    // Task clocks: continuous drip + completion, then ST idle drift can crystallize.
-    const passMinutes = passHoursToTaskMinutes(hours);
-    const taskTick = progressTaskBoard(taskBoard, {
-      unitsById,
-      relationships: relGraph,
-    }, passMinutes);
-    setTaskBoard(taskTick.board);
-    for (const line of taskTick.log) pushTaskLog(line);
-    if (taskTick.flags.length > 0) {
-      pushTaskLog(`Task flags: ${[...new Set(taskTick.flags)].join(', ')}`);
-    }
-    const afterTasksPrimary =
-      taskTick.state.unitsById[afterSoil.id] ?? afterSoil;
-    setPrimary(afterTasksPrimary);
-    if (nextPartner) {
-      const afterTasksPartner =
-        taskTick.state.unitsById[nextPartner.id] ?? nextPartner;
-      setPartner(afterTasksPartner);
-      nextPartner = afterTasksPartner;
-    }
-    unitsById[afterTasksPrimary.id] = afterTasksPrimary;
-    if (nextPartner) unitsById[nextPartner.id] = nextPartner;
-
-    const relResult = driftShortTermRelationships(
-      taskTick.state.relationships,
-      hours,
-      unitsById
-    );
-    setRelGraph(relResult.graph);
-
-    // ST fade → soft durable-pressure chips (meter only; anchors untouched).
-    const crystalPress = applyPressureCrystalNudges(
-      unitsById,
-      relResult.pressureDeltas
-    );
-    let crystalPrimary =
-      crystalPress.unitsById[afterTasksPrimary.id] ?? afterTasksPrimary;
-    if (nextPartner) {
-      const crystalPartner =
-        crystalPress.unitsById[nextPartner.id] ?? nextPartner;
-      nextPartner = crystalPartner;
-    }
-
-    // Emotion weather fade → multi-sink pressure chips (table 1).
-    // Embarrassment frame from unit (public kiss etc.) or neutral.
-    const emoPrimary = driftEmotionsAndApplyPressures(crystalPrimary, hours);
-    crystalPrimary = emoPrimary.unit;
-    setPrimary(crystalPrimary);
-    let emoPartnerResult: ReturnType<typeof driftEmotionsAndApplyPressures> | null =
-      null;
-    if (nextPartner) {
-      emoPartnerResult = driftEmotionsAndApplyPressures(nextPartner, hours);
-      nextPartner = emoPartnerResult.unit;
-      setPartner(nextPartner);
-    }
-
-    const mins = hours * 60;
+    const mins = totalSeconds / 60;
+    const hoursLabel = totalSeconds / 3600;
     const label =
-      (opts?.sleeping ? 'sleep ' : '') +
+      (sleeping ? 'sleep ' : '') +
       (mins < 1
-        ? `${Math.round(mins * 60)} s`
+        ? `${totalSeconds} s`
         : mins < 60
           ? `${Math.round(mins)} min`
-          : `${hours} h`);
-
-    const pressureSummary =
-      result.deltas.length === 0
-        ? 'pressures settled'
-        : result.deltas
-            .map((d) => {
-              const sign = d.delta >= 0 ? '+' : '';
-              const bSign = d.baselineTo - d.baselineFrom >= 0 ? '+' : '';
-              const bDelta = d.baselineTo - d.baselineFrom;
-              return `${d.id} ${d.from.toFixed(0)}→${d.to.toFixed(0)} (${sign}${d.delta.toFixed(1)}; bl ${d.baselineFrom.toFixed(0)}→${d.baselineTo.toFixed(0)} ${bSign}${bDelta.toFixed(1)})`;
-            })
-            .join(' · ');
-
-    const relSummary =
-      relResult.deltas.length === 0
-        ? 'rel ST settled'
-        : relResult.deltas
-            .slice(0, 6)
-            .map((d) => `${d.id} ${d.from.toFixed(0)}→${d.to.toFixed(0)}`)
-            .join(' · ');
-
-    const crystalSummary =
-      relResult.crystalDeltas.length === 0
-        ? null
-        : relResult.crystalDeltas
-            .slice(0, 8)
-            .map((d) => {
-              const sign = d.delta >= 0 ? '+' : '';
-              return `${d.fromSt}→${d.id} ${sign}${d.delta.toFixed(1)}`;
-            })
-            .join(' · ');
-
-    const pressureCrystalSummary =
-      crystalPress.applied.length === 0
-        ? null
-        : crystalPress.applied
-            .slice(0, 8)
-            .map((d) => {
-              const sign = d.delta >= 0 ? '+' : '';
-              return `${d.id} ${sign}${d.delta.toFixed(1)}`;
-            })
-            .join(' · ');
-
-    const emotionFadeSummary =
-      emoPrimary.deltas.length === 0
-        ? null
-        : emoPrimary.deltas
-            .slice(0, 8)
-            .map((d) => `${d.id} ${d.from.toFixed(0)}→${d.to.toFixed(0)}`)
-            .join(' · ');
-
-    const emotionPressureSummary =
-      emoPrimary.pressureDeltas.length === 0
-        ? null
-        : emoPrimary.pressureDeltas
-            .slice(0, 8)
-            .map((d) => {
-              const sign = d.delta >= 0 ? '+' : '';
-              return `${d.fromEmotion}→${d.id} ${sign}${d.delta.toFixed(1)}`;
-            })
-            .join(' · ');
-
-    const partnerEmotionNote =
-      emoPartnerResult && emoPartnerResult.deltas.length > 0
-        ? ` || ${nextPartner?.name ?? 'partner'} emotions ${emoPartnerResult.deltas
-            .slice(0, 4)
-            .map((d) => `${d.id} ${d.from.toFixed(0)}→${d.to.toFixed(0)}`)
-            .join(' · ')}`
-        : '';
-
-    const len = primary.lewdStats.static.ovulationCycleLength || 28;
+          : Number.isInteger(hoursLabel)
+            ? `${hoursLabel} h`
+            : `${Math.round(mins)} min`);
+    const pressureEnd = snapshotDurablePressures(lived);
+    const pressureBits: string[] = [];
+    for (const id of PERSONALIZED_PRESSURES) {
+      const from = pressureAtStart.values[id];
+      const to = pressureEnd.values[id];
+      if (Math.abs(to - from) < 0.5) continue;
+      const sign = to - from >= 0 ? '+' : '';
+      pressureBits.push(
+        `${id} ${from.toFixed(0)}→${to.toFixed(0)} (${sign}${(to - from).toFixed(1)})`
+      );
+    }
+    const len = lived.lewdStats.static.ovulationCycleLength || 28;
+    const hormonesNow = hormonesForUnit(lived);
     const shift = describeCycleShift({
-      before: cycleBefore,
-      after: physio.hormones,
+      before: cycleAtStart,
+      after: hormonesNow,
       lengthDays: len,
-      lustFrom: lusted.lustFrom,
-      lustTo: lusted.lustTo,
+      lustFrom: cycleAtStart ? 0 : 0,
+      lustTo: 0,
     });
-    const soilCues = deriveSoilCues(afterSoil);
     const cycleNote = shift.changed
       ? ` · she's different: ${shift.summary}`
-      : physio.hormones
-        ? ` · cycle ${formatCycleLabel(physio.hormones, len)}`
+      : hormonesNow
+        ? ` · cycle ${formatCycleLabel(hormonesNow, len)}`
         : '';
     const soilNote =
-      soilCues.summary !== 'clean' ? ` · soil ${soilCues.summary}` : '';
-    const reproBits: string[] = [];
-    if (repro.ovumSpawned) reproBits.push('ovum released');
-    if (repro.ovumExpired) reproBits.push('ovum expired');
-    if (repro.conceived) reproBits.push(repro.conceptionNote ?? 'conceived');
-    else if (afterSoil.sex === 'F') {
-      const d = describeReproduction(afterSoil);
-      if (d !== 'no ovum / no cohorts') reproBits.push(d);
-    }
-    const reproNote = reproBits.length ? ` · repro ${reproBits.join(' · ')}` : '';
-
+      lastSoil && lastSoil !== 'clean' ? ` · soil ${lastSoil}` : '';
+    const reproNote =
+      lived.sex === 'F'
+        ? (() => {
+            const bits = [...reproBits];
+            if (bits.length === 0) {
+              const d = describeReproduction(lived);
+              if (d !== 'no ovum / no cohorts') bits.push(d);
+            }
+            return bits.length ? ` · repro ${bits.join(' · ')}` : '';
+          })()
+        : '';
+    for (const line of opts?.preface ?? []) pushTaskLog(line);
+    for (const line of lines) pushTaskLog(line);
     pushTaskLog(
-      `${primary.name}: pass ${label} — ${pressureSummary}${cycleNote}${soilNote}${reproNote} || ST ${relSummary}` +
-        (crystalSummary ? ` || LT ${crystalSummary}` : '') +
-        (pressureCrystalSummary
-          ? ` || pressure←ST ${pressureCrystalSummary}`
-          : '') +
-        (emotionFadeSummary ? ` || emotions ${emotionFadeSummary}` : '') +
-        (emotionPressureSummary
-          ? ` || pressure←emotion ${emotionPressureSummary}`
-          : '') +
-        partnerShiftSummary +
-        partnerEmotionNote
+      `${lived.name}: pass ${label} — ${formatClockHour(weather.hour)} · t ${worldSeconds}s — ${pressureBits.length ? pressureBits.join(' · ') : 'pressures settled'}${cycleNote}${soilNote}${reproNote}`
     );
+  };
+
+  const settleZoom = (session: ZoomedSession, reason: ZoomCloseReason) => {
+    const closed = closeZoomed(session, reason);
+    setZoom(null);
+    const closing = closed.notices[closed.notices.length - 1];
+    const preface = closing ? [formatNotice(closing)] : [];
+    if (closed.settlementSeconds <= 0) {
+      for (const line of preface) pushTaskLog(line);
+      return;
+    }
+    onPassHours(closed.settlementSeconds / 3600, {
+      totalSeconds: closed.settlementSeconds,
+      preface,
+      settle: true,
+    });
+  };
+
+  const onOccupy = () => {
+    if (!primary) return;
+    if (zoom) {
+      pushTaskLog('A scene is already open.');
+      return;
+    }
+    if (combat && combat.ended === 'ongoing') {
+      pushTaskLog('A battle is open. Rout it before a scene.');
+      return;
+    }
+    const session = noteZoomed(
+      openZoomed({
+        layer: 'social',
+        budgetMinutes: 10,
+        atSeconds: gameState.worldSeconds,
+      }),
+      { voice: 'narration', text: 'The company draws in. Ten minutes are set aside.' }
+    );
+    setZoom(session);
+    pushTaskLog(formatNotice(session.notices[0]));
+  };
+
+  const onSpendMinute = () => {
+    if (!zoom) {
+      pushTaskLog('No scene is open.');
+      return;
+    }
+    try {
+      const spent = spendZoomed(zoom, 60);
+      const noted = noteZoomed(spent.session, {
+        voice: 'amberyl',
+        text: 'A minute passes inside the scene.',
+      });
+      pushTaskLog(formatNotice(noted.notices[noted.notices.length - 1]));
+      if (spent.exhausted) {
+        settleZoom(noted, 'budget');
+        return;
+      }
+      setZoom(noted);
+    } catch (err) {
+      pushTaskLog(err instanceof Error ? err.message : 'Could not spend that minute.');
+    }
+  };
+
+  const onEndScene = () => {
+    if (!zoom) {
+      pushTaskLog('No scene is open.');
+      return;
+    }
+    settleZoom(zoom, 'player');
+  };
+
+  const onCombatTurn = () => {
+    if (!primary) return;
+    if (zoom) {
+      pushTaskLog('A scene is open. End it before a battle turn.');
+      return;
+    }
+    const ids = [primary.id];
+    if (partner && partner.id !== primary.id) ids.push(partner.id);
+    const session =
+      combat && combat.ended === 'ongoing'
+        ? combat
+        : beginCombat({ combatantIds: ids, openedAt: gameState.worldSeconds });
+    const next = resolveCombatTurn(session, gameState.worldWeather, gameState.worldSeconds);
+    setCombat(next.session);
+    setGameState({
+      ...gameState,
+      worldWeather: next.weather,
+      worldSeconds: next.worldSeconds,
+    });
+    const ended =
+      next.session.ended === 'time' ? ' The time limit is spent.' : '';
+    pushTaskLog(
+      `A battle turn passes. The world advances 30 s.${ended} · t ${next.worldSeconds}s`
+    );
+  };
+
+  const onRout = () => {
+    if (!combat || combat.ended !== 'ongoing') {
+      pushTaskLog('No battle is open.');
+      return;
+    }
+    setCombat(markRouted(combat));
+    pushTaskLog('The enemies are routed. The clock stays where the last turn left it.');
   };
 
   const onAssignTask = () => {
@@ -2318,6 +2569,57 @@ function SocialLab() {
           }}
         >
           <PassTimeBar onPassHours={onPassHours} />
+          <SceneClockStrip
+            worldSeconds={gameState.worldSeconds}
+            zoom={zoom}
+            combat={combat}
+            onOccupy={onOccupy}
+            onSpendMinute={onSpendMinute}
+            onEnd={onEndScene}
+            onCombatTurn={onCombatTurn}
+            onRout={onRout}
+          />
+          <FoodPantryStrip
+            pantry={pantry}
+            travelers={companyIdsFor(pantry).map((id) => {
+              const live =
+                primary.id === id
+                  ? primary
+                  : partner?.id === id
+                    ? partner
+                    : company[id];
+              return {
+                id,
+                name: live?.name ?? id.replace(/^unit_/, ''),
+                satiety01: live ? satietyFor(live) : 0.72,
+                bladder01: live ? bladderFillAny(live) : undefined,
+                bowel01: live ? bowelFillFor(live) : undefined,
+              };
+            })}
+            joiners={[primary, partner]
+              .filter((unit): unit is DetailedUnit => !!unit)
+              .filter((unit) => !companyIdsFor(pantry).includes(unit.id))
+              .filter(
+                (unit, index, list) => list.findIndex((other) => other.id === unit.id) === index
+              )
+              .map((unit) => ({ id: unit.id, name: unit.name }))}
+            onJoin={(id) => {
+              const unit =
+                primary.id === id ? primary : partner?.id === id ? partner : company[id];
+              if (!unit) return;
+              setCompany((prev) => ({ ...prev, [unit.id]: unit }));
+              setPantry((prev) => addTraveler(prev, unit.id));
+            }}
+            onLeave={(id) => {
+              setPantry((prev) => removeTraveler(prev, id));
+              setCompany((prev) => {
+                const next = { ...prev };
+                delete next[id];
+                return next;
+              });
+            }}
+            onRegion={(region) => setPantry((prev) => ({ ...prev, region }))}
+          />
 
           <div style={cardStyle}>
               <h2 style={{ margin: '0 0 4px', fontSize: '1.35rem' }}>{primary.name}</h2>
@@ -2334,14 +2636,31 @@ function SocialLab() {
                 );
               })()}
               {(() => {
+                const damp = describeDampnessPresentation(primary);
                 const soil = deriveSoilCues(primary);
-                if (soil.summary === 'clean' && soil.wetness.size === 'none') {
-                  return null;
+                const showSoil =
+                  soil.summary !== 'clean' || soil.wetness.size !== 'none';
+                if (!damp.applicable) return null;
+                if (!damp.tell && !showSoil) {
+                  return (
+                    <div
+                      style={{ margin: '0 0 8px', fontSize: 11, opacity: 0.45 }}
+                    >
+                      Dampness · dry
+                    </div>
+                  );
                 }
                 return (
                   <div style={{ margin: '0 0 8px', fontSize: 12, color: '#fcd34d' }}>
-                    <div>Soil · {soil.summary}</div>
-                    {soil.wetness.size !== 'none' ? (
+                    <div>
+                      Dampness · {damp.label}
+                      {showSoil ? ` · soil ${soil.summary}` : ''}
+                    </div>
+                    {damp.tell ? (
+                      <div style={{ marginTop: 4, opacity: 0.9, lineHeight: 1.4 }}>
+                        {damp.tell}
+                      </div>
+                    ) : showSoil && soil.wetness.size !== 'none' ? (
                       <div style={{ marginTop: 4, opacity: 0.9, lineHeight: 1.4 }}>
                         {soil.wetness.flavor}
                       </div>

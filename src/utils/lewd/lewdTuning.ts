@@ -475,19 +475,92 @@ export const LEWD_TUNING = {
        * Edge must already be at least this *before* this beat's push to tip.
        * Kept well above climaxEdgeReset so post-climax must rebuild (Lab 1s
        * ticks no longer re-tip every second from reset == minEdge).
+       * Big tipPush raises effective minEdge (see tipPushSoftRef) so soft
+       * genital can coax edge before a firm clit beat clears the tip.
        */
       minEdge: 22,
-      /** Base instantaneous edge-push required at arousal=0, edge=0. */
-      tipReqBase: 4.2,
+      /**
+       * tipPush at/below this keeps effective minEdge = minEdge (soft hold band).
+       * Above: each tipPush point adds minEdgePerTipPushAboveSoft.
+       */
+      tipPushSoftRef: 1.7,
+      /** Extra minEdge required per tipPush above tipPushSoftRef. */
+      minEdgePerTipPushAboveSoft: 12.5,
+      /** Cap on tipPush-scaled minEdge (firm clit ~push 4 → ~51). */
+      minEdgeCap: 56,
+      /**
+       * Base instantaneous edge-push required at arousal=0, edge=0.
+       * Slightly above legacy 4.2 so soft clit (~push 2.2) tips nearer E~50
+       * (squirt edge floor) instead of ~E45.
+       */
+      tipReqBase: 4.75,
       /** Floor on tip requirement (always need a real push on 1s Lab ticks). */
       tipReqFloor: 0.85,
       /** How much arousal (0–1) shrinks tip requirement. */
       arousalWeight: 0.55,
       /** How much edge (0–1) shrinks tip requirement. */
       edgeWeight: 0.72,
-      /** Prior climaxes slightly ease tipping. */
+      /**
+       * Prior climaxes slightly ease tipReq (♂ / default).
+       * ♀ uses femaleTipReqHarden* instead — chaining was too easy.
+       */
       tipReqEasePerPrior: 0.06,
       tipReqEaseCap: 0.2,
+      /**
+       * ♀ re-tip chaining: tip blocked while post-orgasm hypersens window
+       * is active (orgasmSecondsRemaining), so edge can rebuild without
+       * immediate re-tip. ♂ already has refractory.
+       */
+      femaleTipBlockDuringPostOrgasm: true,
+      /** ♀: extra effective minEdge per prior climax this encounter. */
+      femaleMinEdgePerPrior: 5,
+      femaleMinEdgePerPriorCap: 16,
+      /** ♀: tipReq multiply harden per prior (replaces tipReqEase for F). */
+      femaleTipReqHardenPerPrior: 0.1,
+      femaleTipReqHardenCap: 0.32,
+    },
+    /**
+     * Orgasm intensity01 (Lab-visible) + hybrid wet/squirt gates.
+     * B attentive focus → ejaculate; C first-peak + peak band → squirt;
+     * A tipPush floors on both. Volumes stay modest in femaleClimaxStreams.
+     */
+    orgasmIntensity: {
+      tipPushRef: 4.0,
+      focusSecondsRef: 28,
+      wEdge: 0.34,
+      wTipPush: 0.22,
+      wArousal: 0.12,
+      wFocus: 0.14,
+      wMatch: 0.1,
+      wQuality: 0.08,
+      wStrain: 0.22,
+      wDebt: 0.12,
+      strainFreeBelow: 18,
+      strainFullAt: 58,
+      bands: {
+        full: 0.35,
+        peak: 0.6,
+        transcendent: 0.8,
+      },
+      hybrid: {
+        tipPushWetMin: 1.15,
+        tipPushSquirtMin: 2.0,
+        intensityWetMin: 0.35,
+        intensitySquirtMin: 0.6,
+        focusSecondsWetMin: 8,
+        focusSecondsSquirtMin: 18,
+        matchWetMin: 0.4,
+        qualityWetMin: 0.35,
+        debtWetMax: 0.55,
+        psychClearBelow: 58,
+        /**
+         * Hard edge floor for squirt — early genital tips (~E30–39) stay quiet-wet;
+         * coaxed peaks (kiss warmup → soft genital, E≥~52) can still squirt.
+         */
+        edgeSquirtMin: 52,
+        /** Squirt only on early peaks (1 = first climax only). */
+        squirtMaxClimaxIndex: 1,
+      },
     },
     /** @deprecated legacy flat threshold — tip model uses climaxTip */
     climaxEdgeThreshold: 88,
@@ -677,12 +750,16 @@ export const LEWD_TUNING = {
     /** Interest / Desire — large share of intimacy budget. */
     desireWeight: 0.55,
     familiarityWeight: 0.1,
+    /** Standing openness (LT intimacy) — soft unlock beside trust. */
+    intimacyWeight: 0.28,
     warmthBonus: 10,
     desireHeatBonus: 16,
     hurtPenalty: 22,
     irritationPenalty: 12,
     suspicionPenalty: 18,
     guiltPenalty: 8,
+    /** Directed scare residual contracts room for intimacy. */
+    threatPenalty: 14,
     /** Added to weighted bond sum before comparing to required intimacy. */
     budgetSlack: 11,
     /** intimacyRequired × this vs budget (higher = stricter). */
@@ -784,6 +861,35 @@ export const LEWD_TUNING = {
         Phlegmatic: 0.9,
         Melancholic: 0.82,
       } as Record<string, number>,
+    },
+    /**
+     * Body during the act. Warmth reuses the inhibition curve (onset/gain).
+     * Numbness is absolute %BAC: 0 at numbStartBac, 1 at numbFullBac.
+     * Does not write Desire or change the budget credit.
+     */
+    alcoholArousal: {
+      numbStartBac: 0.05,
+      numbFullBac: 0.15,
+      /** Psych gain × (1 + this × warmth). */
+      psychGainAtFullWarmth: 0.18,
+      /** needA × (1 − this × warmth). */
+      needAEaseAtFullWarmth: 0.08,
+      /** Incoming act-embarrassment × (1 − this × warmth). */
+      embarrassmentEaseAtFullWarmth: 0.25,
+      /** Physio quality × (1 − this × numb). */
+      physioDampAtFullNumb: 0.45,
+      /** Edge accrue × (1 − this × numb). */
+      edgeDampAtFullNumb: 0.55,
+      /** Erection rise × (1 − this × numb). */
+      erectionRiseDampAtFullNumb: 0.65,
+      /** Firmness ceiling drops by this at full numb (cap ≈ 0.5). */
+      erectionCapDropAtFullNumb: 0.5,
+      /** Vaginal secretion rate × (1 − this × numb). */
+      secretionDampAtFullNumb: 0.35,
+      /** Restraint above 5 damps warmth by this per point (8 → ×0.7). */
+      restraintDampPerPoint: 0.1,
+      /** Restraint below 5 opens warmth by this per point (2 → ×1.15). */
+      restraintOpenPerPoint: 0.05,
     },
     /**
      * SoftCap-aware desireHeat drip from intimacy-allowed lewd beats.
@@ -1019,7 +1125,38 @@ export const LEWD_TUNING = {
       lustTrickleBelow: 28,
     },
     /**
-     * ♀ climax fluid volume (one truth) → orifice + cloth shares.
+     * Phase E: social-beat / Pass Time damp pulse.
+     * Composes accrueVaginalSecretion + crotch seepage from emotion arousal
+     * (+ small lust bias). Does not write encounter meters or lust.
+     */
+    socialDampness: {
+      /**
+       * Lust 0–1 × this added onto emotion arousal 0–100 for the secrete gate.
+       * Keep below secreteArousalBelow so lust-alone Pass Time does not double
+       * the idle lust trickle in advanceFluidSoil.
+       */
+      lustArousalBias: 8,
+      /**
+       * Pass Time: effective secretion-seconds per hour at intensity 1.
+       * Keeps overworld pulses modest vs Lab 8s genital holds.
+       */
+      passTimeSecondsPerHour: 42,
+      /** Default beat intensity when omitted. */
+      intensityDefault: 1,
+      /** Min produced01 before applying cloth seepage. */
+      minProduced01: 0.002,
+    },
+    /**
+     * Phase F: semen consumed counters (swallow / mucosal data harvest).
+     * No absorb gameplay — volume + by-fromId only.
+     */
+    semenConsumed: {
+      /** Share of an oral deposit volume counted as swallowed. */
+      oralSwallowShare: 0.85,
+    },
+    /**
+     * ♀ climax fluid — legacy single-volume knobs (reactions / fallback).
+     * Prefer femaleClimaxStreams for emission.
      */
     femaleClimaxFluid: {
       volumeBase: 0.22,
@@ -1035,6 +1172,54 @@ export const LEWD_TUNING = {
       fatigueFloor: 0.35,
       surgeModestBelow: 0.35,
       surgeStrongBelow: 0.75,
+    },
+    /**
+     * ♀ climax stream volumes (Skene ejaculate + modest squirt).
+     * Emit gates live in encounter.orgasmIntensity.hybrid (B+C+A).
+     * Powerful orgasm ≠ more juice; dry / quiet-wet are first-class.
+     */
+    femaleClimaxStreams: {
+      ejaculate: {
+        base: 0.07,
+        edgeWeight: 0.55,
+        arousalWeight: 0.22,
+        cycleWeight: 0.15,
+        orificeWetWeight: 0.1,
+        priorFatigue: 0.15,
+        fatigueFloor: 0.5,
+        min: 0.02,
+        max: 0.22,
+        orificeShare: 0.5,
+        clothShare: 0.55,
+      },
+      squirt: {
+        base: 0.16,
+        edgeWeight: 0.4,
+        arousalWeight: 0.15,
+        /**
+         * @deprecated Bladder fill replaces prior-climax fatigue for squirt volume.
+         * Kept for legacy probes; computeFemaleSquirtVolume ignores these.
+         */
+        priorFatigue: 0.5,
+        fatigueFloor: 0.12,
+        min: 0.08,
+        max: 0.55,
+        orificeShare: 0.12,
+        clothShare: 0.92,
+        /** Surge bands keyed to squirt volume (not ejaculate). */
+        surgeModestBelow: 0.2,
+        surgeStrongBelow: 0.38,
+      },
+    },
+    /**
+     * Urine bladder (bladderFill01). Women squirt from the same tank:
+     * volume at tip = f(want, fill). bladderFillMult only speeds refill.
+     */
+    bladder: {
+      /** Seed when LewdDynamic.bladderFill01 omitted. */
+      startFill01: 0.7,
+      /** Fill01 / hour at bladderFillMult 1 (empty→full ≈ 7h). */
+      fillPerHour: 0.14,
     },
     /**
      * Idle weep from orifice pool / felt (consequence of fluid present).
@@ -1133,14 +1318,34 @@ export const LEWD_TUNING = {
        */
       maxThroughWhenSaturated01: 0.35,
       /**
-       * Once crotch wet score ≥ this (coin≈12), a share of each new deposit
-       * may seep through concurrently while the patch also expands laterally.
+       * Legacy early concurrent seep (non-band regions / outer layers).
+       * Underwear crotch bands (Phase B) do not early-seep — only saturated bleed.
        */
       earlySeepFromScore: 12,
       /** Minimum concurrent through-share at exactly coin (before material mult). */
       earlySeepShareMin: 0.08,
       /** Skin smear when flow remains after all layers (fraction of remainder). */
       skinSmearFraction: 0.35,
+      /**
+       * Phase B: underwear crotch fill-order band capacities (wet points).
+       * Align pinprick/coin (~28), palm (~55), soaked/panel (rest of underwearCapacity).
+       * Bleed-through + contact marks only when a band is saturated (wet ≥ capacity).
+       */
+      crotchBands: {
+        coinCapacity: 28,
+        palmCapacity: 27,
+        /** Soaked panel; coin+palm+panel ≈ underwearCapacity (80). */
+        panelCapacity: 25,
+        /**
+         * Contact transfer share from saturated band wet when pressing partner /
+         * self outer (amount01 scale, before max cap).
+         */
+        contactTransferShare: 0.32,
+        /** Cap amount01 transferred per contact apply. */
+        contactMaxPerApply01: 0.14,
+        /** Minimum saturated-band wet points before contact can leave a mark. */
+        contactMinSaturatedScore: 4,
+      },
       /**
        * Material / style soak resilience (capacity↑ absorbs more; through↑ passes faster).
        * Lace/thin cloth saturate & bleed sooner; thick cloth / leather hold longer.
@@ -1175,8 +1380,79 @@ export const LEWD_TUNING = {
        * Hasty dress without cleaning: semen reaches underwear then may overflow.
        */
       vaginalSemenLeakPerHour: 0.08,
-      /** Anal retained semen leak stub rate (plug / tropes later). */
+      /**
+       * Anal retained semen leak rate when unplugged (× cohort volume / hour).
+       * Durable analPlug zeros this; removal uses surge + post-plug trickle.
+       */
       analSemenLeakPerHour: 0.12,
+      /**
+       * Underwear rearGusset capacity as a share of underwearCapacity.
+       * Anal adjacency saturates rear panel before overflowing into crotch.
+       */
+      rearGussetCapacityShare: 0.38,
+      /**
+       * Anal-origin fluid path shares (after verge dwell).
+       * Order: verge → seat skin → rearGusset cloth → crotch overflow → bare perineum.
+       */
+      analAdjacency: {
+        /** Share of deposit captured at anal verge (before cloth). */
+        vergeShare: 0.35,
+        /** Share of post-verge flow onto seat skin film. */
+        seatSkinShare: 0.22,
+        /** Of remaining after verge+seat skin, share into rearGusset before crotch. */
+        rearGussetBeforeCrotchShare: 0.72,
+        /** When bare / overloaded, share of crotch overflow onto perineum (crotch) skin. */
+        perineumSkinShareWhenBare: 0.18,
+      },
+      /**
+       * Phase C: cloth/skin sperm traces + rare splash conception into labia /
+       * vaginaShallow from panty mix / bare perineum runoff.
+       */
+      splashConception: {
+        /** Motility hours when a cloth/skin trace is written. */
+        motilityHoursOnCloth: 18,
+        /** Min trace volume01 before splash rolls. */
+        minVolume01: 0.06,
+        /** Volume that maps chance multipliers to ~1× the per-hour rates. */
+        volumeRef: 0.35,
+        /** Share of trace volume consumed into a promoted cohort. */
+        promoteVolumeShare: 0.28,
+        /** Panty rearGusset / crotch-band → labia chance / hour at volumeRef. */
+        pantyToLabiaPerHour: 0.045,
+        /** Panty → vaginaShallow (rarer). */
+        pantyToVaginaShallowPerHour: 0.014,
+        /** Bare perineum (crotch skin) → labia. */
+        perineumToLabiaPerHour: 0.07,
+        /** Bare perineum → vaginaShallow. */
+        perineumToVaginaShallowPerHour: 0.022,
+        /** Idle fade of cloth/skin trace volume per hour (evaporation proxy). */
+        traceFadePerHour: 0.08,
+      },
+      /**
+       * Plug stopper + removal surge / recovery trickle / late wet emission.
+       * Late emission = wet semen reminder (do not name as a fart).
+       */
+      analPlug: {
+        /** Residual ≤ this → full expulsion on removal surge. */
+        smallLoadVolumeMax: 0.35,
+        surgeShareSmall: 1,
+        /** Large load: partial surge; remainder → trickle + late emission. */
+        surgeShareLarge: 0.42,
+        /**
+         * handsKnees + chest-down open: gravity retains — negligible surge share.
+         */
+        hkChestDownSurgeShare: 0.05,
+        /** Trickle while dilation still elevated after removal (× residual × dil). */
+        recoveryTricklePerHourAtOpen: 0.2,
+        /** Dilation fade per hour used for post-plug recovery trickle gate. */
+        postRemovalDilationFadePerHour: 0.55,
+        lateEmissionMinHours: 0.35,
+        lateEmissionMaxHours: 1.15,
+        /** × stretchFatigue01 subtracted from due hours (earlier reminder). */
+        lateEmissionFatigueBiasHours: 0.28,
+        /** Share of residual expelled in the late wet emission. */
+        lateEmissionVolumeShare: 0.85,
+      },
       /**
        * Bare-skin surface film — does not soak into flesh.
        * Free-running only on uncovered skin; under wet cloth, skin is contact-wicked
@@ -1214,13 +1490,90 @@ export const LEWD_TUNING = {
          * ~4.0 → half-life ~10 min; aligns with orificeSlick vaginalSecretion.
          */
         vergeEvaporatePerHour: 4.0,
-        /** Semen at the verge dries faster still (poor/short-lived). */
+        /**
+         * @deprecated Prefer viscosityByKind.semen.vergeEvapMult (Phase D).
+         * Kept as fallback if a kind row omits vergeEvapMult.
+         */
         vergeSemenEvaporateMult: 1.35,
         /**
          * When verge is full, fraction of rejected dwell that bleeds onto seat film
          * (cleft/cheek/bed story) instead of vanishing.
          */
         vergeOverspillToSeatShare: 1,
+      },
+      /**
+       * Phase D: per-kind skin + cloth rheology (wet → tacky → dry preserved).
+       * Mults are relative to arousalFluid baseline (=1). Stickier kinds hold more
+       * on skin, migrate slower, stay tacky longer, and blot cloth with less early
+       * through. oil / mucin are stubs until those FluidSoilKinds exist.
+       */
+      viscosityByKind: {
+        arousalFluid: {
+          stickMult: 1,
+          migrateMult: 1,
+          tackyEvapMult: 1,
+          clothThroughMult: 1,
+          clothDryMult: 1,
+          vergeEvapMult: 1,
+        },
+        vaginalDischarge: {
+          stickMult: 0.95,
+          migrateMult: 1.08,
+          tackyEvapMult: 1.08,
+          clothThroughMult: 1.06,
+          clothDryMult: 1.08,
+          vergeEvapMult: 1.05,
+        },
+        semen: {
+          stickMult: 1.38,
+          migrateMult: 0.52,
+          tackyEvapMult: 0.62,
+          clothThroughMult: 0.7,
+          clothDryMult: 0.72,
+          vergeEvapMult: 1.35,
+        },
+        urine: {
+          stickMult: 0.52,
+          migrateMult: 1.48,
+          tackyEvapMult: 1.42,
+          clothThroughMult: 1.28,
+          clothDryMult: 1.35,
+          vergeEvapMult: 1.25,
+        },
+        blood: {
+          stickMult: 1.22,
+          migrateMult: 0.68,
+          tackyEvapMult: 0.78,
+          clothThroughMult: 0.82,
+          clothDryMult: 0.68,
+          vergeEvapMult: 0.9,
+        },
+        sweat: {
+          stickMult: 0.72,
+          migrateMult: 1.22,
+          tackyEvapMult: 1.38,
+          clothThroughMult: 1.18,
+          clothDryMult: 1.28,
+          vergeEvapMult: 1.15,
+        },
+        /** Stub — anointing oil when oil becomes a soil kind. */
+        oil: {
+          stickMult: 1.58,
+          migrateMult: 0.32,
+          tackyEvapMult: 0.32,
+          clothThroughMult: 0.52,
+          clothDryMult: 0.38,
+          vergeEvapMult: 0.5,
+        },
+        /** Stub — slug mucin highest viscosity (full content later). */
+        mucin: {
+          stickMult: 1.9,
+          migrateMult: 0.15,
+          tackyEvapMult: 0.2,
+          clothThroughMult: 0.38,
+          clothDryMult: 0.22,
+          vergeEvapMult: 0.35,
+        },
       },
       /**
        * Mounted / cowgirl: share of her overflow reserved for partner crotch cloth.
@@ -1390,6 +1743,64 @@ export const LEWD_TUNING = {
    * Deferred: partner precum/semen as act deposits on orifice targets
    * (climax → cloth/cohort path already exists; this is rim/oral pre-load).
    */
+  /**
+   * Act friction spends orificeSlick (kind-weighted burn). Idle evaporate
+   * remains separate (advanceOrificeSlick). Vaginal arousal secretion can
+   * offset spend on vagina; anus/cleavage rely on prep refresh.
+   */
+  frictionSpend: {
+    intensityDivisor: 10,
+    /** intensity01 ^ power → load curve (higher → hard thrusts burn more). */
+    intensityPower: 1.15,
+    /** Soft caps / floors after tier × intensity. */
+    loadMin: 0.08,
+    loadMax: 1.35,
+    /** Relative friction load by act class. */
+    tierMult: {
+      tease: 0.12,
+      probe: 0.48,
+      insert: 1.0,
+      mammary: 0.9,
+      intercrural: 0.88,
+      surfaceFrot: 0.55,
+    },
+    /** Combat-lewd penetrate beat mult (on top of insert tier). */
+    combatPenetrateMult: 1.05,
+    /** Combat-lewd mammaryIntercourse touch. */
+    combatMammaryMult: 0.95,
+    /** Combat-lewd intercrural touch. */
+    combatIntercruralMult: 0.92,
+    /** Cleavage comfort = wet×quality; below → soft mammary quality crush. */
+    cleavageDryThreshold: 0.1,
+    cleavageDryQualityMult: 0.55,
+    /** Thigh-gap film for intercrural; dry → quality crush. */
+    thighGapDryThreshold: 0.1,
+    thighGapDryQualityMult: 0.58,
+    /**
+     * Saturated panties (crotch still covered) wick arousal fluid into thighGap
+     * during intercrural — bare thighs + wet gusset, bare penis.
+     * Dry cloth contributes nothing; bare crotch can weep from vagina slick.
+     */
+    pantyWick: {
+      /** Underwear crotch soil score (0–100 family) before wick starts (~coin). */
+      minArousalScore: 12,
+      /** Score at which wick rate reaches full. */
+      fullArousalScore: 48,
+      /** Max vaginalSecretion amount01 transferred per second at load 1. */
+      transferPerSecAtFull: 0.028,
+      /** Cap transferred in one beat. */
+      perBeatCap01: 0.12,
+      /** Fraction of transferred volume removed from panty wet pool (soil pts). */
+      clothWetDrainPerAmount: 18,
+      /**
+       * When underwear empty/aside: share of vagina slick wept into thighGap
+       * per second at load 1 (bare crotch drip into the squeeze).
+       */
+      bareVaginaWeepPerSec: 0.016,
+      bareVaginaWeepCap01: 0.08,
+    },
+  },
+
   actDeposits: {
     /**
      * Saliva from tongue/lips on orifice targets (rim, lick, tongueProbe, …).

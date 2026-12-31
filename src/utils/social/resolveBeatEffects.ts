@@ -14,6 +14,7 @@ import type { UnitEmotionId } from '../../data/social/emotionCatalog';
 import type { ShortTermRelationshipId } from '../../data/social/relationships';
 import {
   getSocialTaskTemplate,
+  relieveSelfMinutes,
   type BeatRole,
   type SocialTaskTemplate,
 } from '../../data/social/socialLabScaffold';
@@ -50,6 +51,13 @@ import {
   snapTaskMinutes,
   type TaskEffectPlan,
 } from './taskAssignmentClock';
+import {
+  beatCloseness01,
+  braveryFearMult,
+  CLASS_AVERSION,
+  classAversion01,
+  scaleAffiliativeStDelta,
+} from './classAversion';
 
 export type FeltVector = Record<FeltAxisId, number>;
 
@@ -164,6 +172,25 @@ function pushST(
   if (!scaled) return;
   const bundle = continuous ? plan.continuous : plan.completion;
   bundle.shortTerm.push({ fromId, toId, id, delta: scaled });
+}
+
+/** Affiliative ST (warmth / gratitude / admiration) shrinks under class aversion. */
+function pushFeltST(
+  plan: TaskEffectPlan,
+  from: DetailedUnit,
+  to: DetailedUnit,
+  id: ShortTermRelationshipId,
+  delta: number,
+  continuous: boolean
+): void {
+  pushST(
+    plan,
+    from.id,
+    to.id,
+    id,
+    scaleAffiliativeStDelta(from, to, id, delta),
+    continuous
+  );
 }
 
 function emitEmotionsFromFelt(felt: FeltVector): Partial<Record<UnitEmotionId, number>> {
@@ -294,7 +321,11 @@ export function resolveBeatEffects(
   }
 
   const solo = !partner;
-  const totalMinutes = snapTaskMinutes(template.timeCostMinutes ?? 30);
+  const authoredMinutes =
+    template.id === 'relieve_self'
+      ? relieveSelfMinutes(primary.sex)
+      : (template.timeCostMinutes ?? 30);
+  const totalMinutes = snapTaskMinutes(authoredMinutes);
   const dScale = durationScale(totalMinutes);
   const qDefault = T.defaultQuality;
   const qPrimary =
@@ -426,6 +457,8 @@ export function resolveBeatEffects(
    * - Observer→performer admiration from performer's masterySuccess + crossSuccess
    * - Observer→performer irritation from performer's masteryFail
    * - Mutual desireHeat from intimacy when softCap room (canAccrueSexualDesire)
+   * - Class aversion shrinks positive warmth / gratitude / admiration and
+   *   adds closeness-scaled threat plus a fear-emotion chip
    */
   if (partner && feltO) {
     const emitWarmthMutual = (felt: FeltVector, from: DetailedUnit, to: DetailedUnit) => {
@@ -436,7 +469,7 @@ export function resolveBeatEffects(
           (FELT_TO_ST.hazard.warmth ?? 0) * felt.hazard * 0.5 +
           (FELT_TO_ST.vulnerability.warmth ?? 0) * felt.vulnerability * 0.5) *
         dScale;
-      pushST(plan, from.id, to.id, 'warmth', w, true);
+      pushFeltST(plan, from, to, 'warmth', w, true);
     };
     emitWarmthMutual(feltP, primary, partner);
     emitWarmthMutual(feltO, partner, primary);
@@ -444,7 +477,7 @@ export function resolveBeatEffects(
     const emitCare = (felt: FeltVector, from: DetailedUnit, to: DetailedUnit) => {
       if (felt.careGiven > 0) {
         const w = (FELT_TO_ST.careGiven.warmth ?? 0) * felt.careGiven * dScale;
-        pushST(plan, from.id, to.id, 'warmth', w, true);
+        pushFeltST(plan, from, to, 'warmth', w, true);
       }
       if (felt.careReceived > 0) {
         const g =
@@ -453,9 +486,9 @@ export function resolveBeatEffects(
           (FELT_TO_ST.careReceived.admiration ?? 0) * felt.careReceived * dScale;
         const w =
           (FELT_TO_ST.careReceived.warmth ?? 0) * felt.careReceived * dScale;
-        pushST(plan, from.id, to.id, 'gratitude', g, false);
-        pushST(plan, from.id, to.id, 'admiration', a, false);
-        pushST(plan, from.id, to.id, 'warmth', w, false);
+        pushFeltST(plan, from, to, 'gratitude', g, false);
+        pushFeltST(plan, from, to, 'admiration', a, false);
+        pushFeltST(plan, from, to, 'warmth', w, false);
       }
     };
     emitCare(feltP, primary, partner);
@@ -477,13 +510,13 @@ export function resolveBeatEffects(
         (FELT_TO_ST.masteryFail.irritation ?? 0) *
         performerFelt.masteryFail *
         dScale;
-      pushST(plan, observer.id, performer.id, 'admiration', adm, false);
+      pushFeltST(plan, observer, performer, 'admiration', adm, false);
       pushST(plan, observer.id, performer.id, 'irritation', irr, false);
       const warm =
         (FELT_TO_ST.masterySuccess.warmth ?? 0) *
         performerFelt.masterySuccess *
         dScale;
-      pushST(plan, observer.id, performer.id, 'warmth', warm, false);
+      pushFeltST(plan, observer, performer, 'warmth', warm, false);
     };
     emitObserverOf(primary, partner, feltP);
     emitObserverOf(partner, primary, feltO);
@@ -509,7 +542,7 @@ export function resolveBeatEffects(
         beauty;
       const w = (FELT_TO_ST.intimacy.warmth ?? 0) * felt.intimacy * dScale;
       pushST(plan, from.id, to.id, 'desireHeat', d, true);
-      pushST(plan, from.id, to.id, 'warmth', w, true);
+      pushFeltST(plan, from, to, 'warmth', w, true);
 
       // Intimate (non-trivial intimacy felt): cool other heats + guilt commitments.
       const unitsById = input.unitsById;
@@ -545,6 +578,39 @@ export function resolveBeatEffects(
     };
     emitDesire(primary, partner, feltP);
     emitDesire(partner, primary, feltO);
+
+    const emitClassAversion = (
+      from: DetailedUnit,
+      to: DetailedUnit,
+      felt: FeltVector
+    ) => {
+      const a = classAversion01(from, to);
+      if (a <= 0) return;
+      const close = beatCloseness01(felt);
+      if (close < CLASS_AVERSION.closenessSkip) return;
+      const threat =
+        CLASS_AVERSION.threatPerCloseness * close * a * dScale;
+      pushST(plan, from.id, to.id, 'threat', threat, true);
+
+      const fearAdd = snap(
+        clampEmotion(
+          close *
+            a *
+            CLASS_AVERSION.fearEmotionPerCloseness *
+            braveryFearMult(from) *
+            dScale
+        )
+      );
+      if (!fearAdd) return;
+      const row = emotions.find((e) => e.unitId === from.id);
+      if (!row) return;
+      const next = snap(clampEmotion((row.raw.fear ?? 0) + fearAdd));
+      if (next) row.raw.fear = next;
+      else delete row.raw.fear;
+      row.biased = applyExpressionBiasToDeltas(row.raw, levelsFromUnit(from));
+    };
+    emitClassAversion(primary, partner, feltP);
+    emitClassAversion(partner, primary, feltO);
   }
 
   return {

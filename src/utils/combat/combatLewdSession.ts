@@ -13,7 +13,13 @@ import type {
   CombatLewdPendingIntent,
   CombatLewdPenetrateModeId,
 } from '../../data/combat/combatLewdActions';
+import type { AggressorRelativeStanceId } from '../../data/combat/combatLewdAggressorStances';
+import {
+  defaultAggressorStance,
+  legacyMountFromStance,
+} from '../../data/combat/combatLewdAggressorStances';
 import { COMBAT_TUNING } from './combatTuning';
+import type { Sex } from '../../types/characters';
 import { roundToThousandths } from './penalties';
 import type {
   ForcePostureAttempt,
@@ -29,6 +35,10 @@ import {
 import { deriveWillToResist } from './combatLewdWill';
 import type { HitGeneralArea } from './combatLewdHitDefend';
 import type { FighterState } from './resolveBasicAttack';
+import {
+  createDefaultBodyPresentation,
+  type CombatLewdBodyPresentation,
+} from './combatLewdBodyPresentation';
 
 export type CombatLewdSessionPhase =
   | 'active'
@@ -62,10 +72,20 @@ export interface CombatLewdSession {
    */
   aggressorStunnedSeconds: number;
   /**
-   * pinSupine relative pose — mounted (straddling) vs laying on top.
-   * Gates which victim attacks are available.
+   * Legacy mount gate for victim attacks (derived from aggressorStance when set).
+   * Prefer aggressorStance for display / act gates.
    */
   aggressorMount: 'mounted' | 'laying';
+  /**
+   * Aggressor relative stance for handsKneesRear / pinSupine / pinProne sex pairs.
+   * Null when the victim intent has no multi-stance matrix.
+   */
+  aggressorStance: AggressorRelativeStanceId | null;
+  /**
+   * Thin overlay on intent+stance: hip raise / arch / thigh open.
+   * Prove-case: hipRaise01 on pinProne unlocks vulva oral styles.
+   */
+  bodyPresentation: CombatLewdBodyPresentation;
   /**
    * ♂ aggressor freed penis from trousers / crotch cloth (oral bite gate).
    * Also mirrored by garment crotchAside when Free penis runs.
@@ -136,6 +156,18 @@ export interface CombatLewdSession {
    * Last successful penetrate mode this session — NPC preferMode continuity.
    */
   npcPreferPenetrateMode?: CombatLewdPenetrateModeId;
+  /**
+   * Recent approach style ids this session (oldest → newest, capped).
+   * NPC novelty damp + continuity.
+   */
+  npcRecentApproachStyleIds?: string[];
+  /** Last approach style that landed (continuity boost). */
+  npcLastApproachStyleId?: string;
+  /**
+   * ♂ aggressor found dry penis-insert uncomfortable — AI reverts to prep
+   * for this orifice until it is lube-ready (cleared on ready / session end).
+   */
+  aggressorPrefersLubricateOrifice?: 'vagina' | 'anus' | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -173,8 +205,12 @@ export function createCombatLewdSession(input: {
   /** Prefer live victim fighter for derived will; else attempt.willToResist. */
   victim?: FighterState;
   willToResist?: number;
-  /** Defaults from aggressor sex when omitted (♀ mounted, ♂ laying). */
+  /** Defaults from aggressor sex / stance when omitted. */
   aggressorMount?: 'mounted' | 'laying';
+  aggressorStance?: AggressorRelativeStanceId | null;
+  /** Needed to seed sex-aware stance when aggressorStance omitted. */
+  aggressorSex?: Sex;
+  victimSex?: Sex;
   aggressorGenitalExposed?: boolean;
 }): CombatLewdSession {
   const { attempt, resolve } = input;
@@ -185,6 +221,18 @@ export function createCombatLewdSession(input: {
     (input.victim
       ? deriveWillToResist({ victim: input.victim, intent: resolve.intent })
       : attempt.willToResist);
+  const stance =
+    input.aggressorStance !== undefined
+      ? input.aggressorStance
+      : input.aggressorSex && input.victimSex
+        ? defaultAggressorStance({
+            victimIntent: resolve.intent,
+            aggressorSex: input.aggressorSex,
+            victimSex: input.victimSex,
+          })
+        : null;
+  const mount =
+    input.aggressorMount ?? legacyMountFromStance(stance, 'laying');
   return {
     id: newSessionId(),
     aggressorSide: attempt.aggressorSide,
@@ -206,7 +254,9 @@ export function createCombatLewdSession(input: {
     }),
     victimStunnedSeconds: 0,
     aggressorStunnedSeconds: 0,
-    aggressorMount: input.aggressorMount ?? 'laying',
+    aggressorMount: mount,
+    aggressorStance: stance,
+    bodyPresentation: createDefaultBodyPresentation(),
     aggressorGenitalExposed: input.aggressorGenitalExposed ?? false,
     escapeProgress01: COMBAT_TUNING.combatLewd.escapeStart01,
     struggleLockoutSeconds: 0,
@@ -232,7 +282,13 @@ export function createCombatLewdSession(input: {
 function shouldPreserveLongActPending(session: CombatLewdSession): boolean {
   const pending = session.pendingIntent;
   if (!pending) return false;
-  if (pending.family !== 'touch' && pending.family !== 'penetrate') return false;
+  if (
+    pending.family !== 'touch' &&
+    pending.family !== 'penetrate' &&
+    pending.family !== 'approach'
+  ) {
+    return false;
+  }
   return (
     session.actContinuation ||
     session.retelegraphAtSeconds != null ||
@@ -327,7 +383,9 @@ export function telegraphCombatLewdIntent(
   let retelegraphAtSeconds: number | undefined;
   let actOriginalDurationSeconds: number | undefined;
   if (
-    (intent.family === 'touch' || intent.family === 'penetrate') &&
+    (intent.family === 'touch' ||
+      intent.family === 'penetrate' ||
+      intent.family === 'approach') &&
     intent.durationSeconds > t.shortActMaxSeconds
   ) {
     const frac = t.retelegraphFraction;
@@ -558,6 +616,28 @@ export function sessionMatchesPair(
     session.aggressorUnitId === aggressorUnitId &&
     session.victimUnitId === victimUnitId
   );
+}
+
+/** Ensure older in-memory sessions without bodyPresentation still work. */
+export function ensureCombatLewdBodyPresentation(
+  session: CombatLewdSession
+): CombatLewdSession {
+  if (session.bodyPresentation) return session;
+  return {
+    ...session,
+    bodyPresentation: createDefaultBodyPresentation(),
+  };
+}
+
+export function setCombatLewdBodyPresentation(
+  session: CombatLewdSession,
+  bodyPresentation: CombatLewdBodyPresentation
+): CombatLewdSession {
+  return {
+    ...session,
+    bodyPresentation: createDefaultBodyPresentation(bodyPresentation),
+    updatedAt: nowMs(),
+  };
 }
 
 export function formatCombatLewdSessionSummary(

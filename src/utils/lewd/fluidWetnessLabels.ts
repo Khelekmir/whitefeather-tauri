@@ -263,13 +263,29 @@ export function growthRateLabel(rate: WetGrowthRate): string {
   }
 }
 
-/** Legwear region → crotch blossom or thigh/seat stain accumulation. */
+/** Legwear / panty region → crotch blossom or thigh/seat/rear stain accumulation. */
 export function legRegionWetLabel(
-  region: 'crotch' | 'seat' | 'innerThigh' | 'hem',
+  region:
+    | 'crotch'
+    | 'crotchCoin'
+    | 'crotchPalm'
+    | 'crotchPanel'
+    | 'rearGusset'
+    | 'seat'
+    | 'innerThigh'
+    | 'hem',
   score: number
 ): string {
-  if (region === 'crotch') {
+  if (
+    region === 'crotch' ||
+    region === 'crotchCoin' ||
+    region === 'crotchPalm' ||
+    region === 'crotchPanel'
+  ) {
     return crotchBlossomLabel(crotchBlossomFromScore(score));
+  }
+  if (region === 'rearGusset') {
+    return clothStainLabel(clothStainFromScore(score));
   }
   return clothStainLabel(clothStainFromScore(score));
 }

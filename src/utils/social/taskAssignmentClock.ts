@@ -50,6 +50,26 @@ export type TaskCompletionMutation =
   | { type: 'launderUnderwear'; unitId: string }
   | { type: 'batheClearSkin'; unitId: string; peelTorso?: boolean }
   | { type: 'tendWounds'; healerId: string; patientId: string }
+  | { type: 'emptyBladder'; unitId: string }
+  | { type: 'emptyBowel'; unitId: string; alsoBladder?: boolean }
+  | { type: 'startleLeak'; unitId: string }
+  | { type: 'drinkClean'; unitId: string }
+  | { type: 'drinkUnsafe'; unitId: string }
+  | { type: 'easeGut'; unitId: string }
+  | { type: 'buyProvisions' }
+  | { type: 'tavernSupper' }
+  | { type: 'houseTable' }
+  | { type: 'estateTable' }
+  | { type: 'forageSupplies' }
+  | { type: 'huntGame' }
+  | { type: 'snareGame' }
+  | { type: 'trapGame' }
+  | { type: 'cookSharedMeal'; unitIds: string[] }
+  | { type: 'startCampfire'; unitId: string }
+  | { type: 'sitMeal'; unitIds: string[] }
+  | { type: 'shareSweet'; unitIds: string[] }
+  | { type: 'offerFavorite'; fromId: string; toId: string }
+  | { type: 'savePortion'; fromId: string; toId: string }
   | { type: 'none' };
 
 export interface TaskEffectBundle {

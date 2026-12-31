@@ -28,6 +28,7 @@ import {
   calcWeaponDurabilityLoss,
   classifyWeaponWearTarget,
 } from './calcDurabilityLoss';
+import { applyWoundFear } from '../lewd/bodyWaterEvents';
 import { calcBlockStats } from './calcBlockStats';
 import { modifyBlockChance } from './defenseRhythm';
 import {
@@ -192,6 +193,11 @@ export interface ResolveBasicAttackOptions {
   disarmBankSide?: 'left' | 'right';
   /** Skip stun-drop retention (labs). Default false. */
   skipStunDisarm?: boolean;
+  /**
+   * Wound fear on the defender, then fear-continence.
+   * Default on. Combat-lewd passes false and writes its own fear spike.
+   */
+  woundFear?: boolean;
 }
 
 /**
@@ -917,6 +923,15 @@ export function resolveBasicAttack(
       groundDrop = dropped.drop;
       for (const line of dropped.log) log.push(line);
     }
+  }
+
+  if (opts.woundFear !== false && !dmg.blocked && dmg.damagePercent > 0.05) {
+    const feared = applyWoundFear(
+      defender.unit as DetailedUnit,
+      dmg.damagePercent
+    );
+    defender = { ...defender, unit: feared.unit };
+    if (feared.note) log.push(feared.note);
   }
 
   return {

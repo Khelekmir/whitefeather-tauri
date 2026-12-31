@@ -8,6 +8,7 @@ import {
   FORCED_POSTURE_INTENTS,
   type ForcedPostureIntent,
 } from '../../utils/combat/forcePosture';
+import type { AggressorRelativeStanceId } from './combatLewdAggressorStances';
 import { COMBAT_TUNING } from '../../utils/combat/combatTuning';
 
 export type CombatLewdPresentationFacing = 'front' | 'rear';
@@ -45,7 +46,12 @@ export type CombatLewdHitTargetId =
  */
 export type StripExtent = 'aside' | 'pullDown' | 'hikeUp' | 'full';
 
-export type CombatLewdTouchTool = 'hands' | 'mouth' | 'foot' | 'penis';
+export type CombatLewdTouchTool =
+  | 'hands'
+  | 'mouth'
+  | 'foot'
+  | 'penis'
+  | 'vulva';
 
 /** Male aggressor intentional climax locus (combat-lewd finish acts). */
 export type CombatLewdFinishSiteId =
@@ -117,7 +123,19 @@ export interface CombatLewdTouchActionInfo {
   blurb: string;
   /** Base seconds; UI duration slider overrides committed length. */
   baseCostSeconds: number;
+  /**
+   * When set, action is offered only in these forced postures.
+   * Omit = available in every posture.
+   */
+  intents?: readonly ForcedPostureIntent[];
 }
+
+/** Intercrural: laying face-up / face-down / hands & knees. */
+export const INTERCRURAL_TOUCH_INTENTS: readonly ForcedPostureIntent[] = [
+  'pinSupine',
+  'pinProne',
+  'handsKneesRear',
+] as const;
 
 export interface CombatLewdPenetrateModeInfo {
   id: CombatLewdPenetrateModeId;
@@ -544,8 +562,9 @@ export const COMBAT_LEWD_TOUCH_ACTIONS: readonly CombatLewdTouchActionInfo[] = [
     id: 'intercrural',
     tool: 'penis',
     label: 'Intercrural',
-    blurb: 'Between the thighs.',
+    blurb: 'Between the thighs — laying face-up/down or hands & knees.',
     baseCostSeconds: 3.0,
+    intents: INTERCRURAL_TOUCH_INTENTS,
   },
   {
     id: 'forcedHandjob',
@@ -553,6 +572,13 @@ export const COMBAT_LEWD_TOUCH_ACTIONS: readonly CombatLewdTouchActionInfo[] = [
     label: 'Forced handjob',
     blurb: 'Guide victim’s hand on the shaft.',
     baseCostSeconds: 2.8,
+  },
+  {
+    id: 'tribadism',
+    tool: 'vulva',
+    label: 'Tribadism',
+    blurb: 'Genital-on-genital grind — F→F kneeling / body press.',
+    baseCostSeconds: 3.0,
   },
 ] as const;
 
@@ -642,10 +668,29 @@ export function hitTargetInfo(
   return COMBAT_LEWD_HIT_TARGETS.find((t) => t.id === id && t.facing === facing);
 }
 
+/** True when a touch action is legal for the current forced posture. */
+export function touchActionAllowedForIntent(
+  action: Pick<CombatLewdTouchActionInfo, 'intents'> | string,
+  intent: ForcedPostureIntent
+): boolean {
+  const row =
+    typeof action === 'string'
+      ? COMBAT_LEWD_TOUCH_ACTIONS.find((a) => a.id === action)
+      : action;
+  if (!row) return false;
+  if (!row.intents || row.intents.length === 0) return true;
+  return row.intents.includes(intent);
+}
+
 export function touchActionsForTool(
-  tool: CombatLewdTouchTool
+  tool: CombatLewdTouchTool,
+  intent?: ForcedPostureIntent
 ): CombatLewdTouchActionInfo[] {
-  return COMBAT_LEWD_TOUCH_ACTIONS.filter((a) => a.tool === tool);
+  return COMBAT_LEWD_TOUCH_ACTIONS.filter((a) => {
+    if (a.tool !== tool) return false;
+    if (intent == null) return true;
+    return touchActionAllowedForIntent(a, intent);
+  });
 }
 
 export function penetrateModesForAggressorSex(
@@ -781,6 +826,18 @@ export type CombatLewdPendingIntent =
       costSeconds: number;
     }
   | {
+      /**
+       * Named multi-prong approach style (stance-keyed catalog).
+       * Expands to LewdChannel[] at resolve; beat maps to touch/penetrate stim.
+       */
+      family: 'approach';
+      styleId: string;
+      label: string;
+      intensity: number;
+      durationSeconds: number;
+      costSeconds: number;
+    }
+  | {
       family: 'penetrate';
       mode: CombatLewdPenetrateModeId;
       label: string;
@@ -802,6 +859,15 @@ export type CombatLewdPendingIntent =
       toIntent: ForcedPostureIntent;
       toLabel: string;
       degrees: number;
+      label: string;
+      costSeconds: number;
+    }
+  | {
+      /** Aggressor repositions relative to the same victim pose. */
+      family: 'shiftStance';
+      fromStance: AggressorRelativeStanceId;
+      toStance: AggressorRelativeStanceId;
+      toLabel: string;
       label: string;
       costSeconds: number;
     }

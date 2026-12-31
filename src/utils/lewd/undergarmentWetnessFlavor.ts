@@ -23,7 +23,8 @@ export type WetPatchContents =
   | 'clean'
   | 'arousalOnly'
   | 'mixed'
-  | 'semenDominant';
+  | 'semenDominant'
+  | 'urine';
 
 export type WetFreshness = 'fresh' | 'tacky' | 'dried';
 
@@ -67,7 +68,12 @@ function freshnessFrom(wet: number, dry: number): WetFreshness {
   return 'dried';
 }
 
-function contentsFrom(semen: number, arousal: number): WetPatchContents {
+function contentsFrom(
+  semen: number,
+  arousal: number,
+  urine: number
+): WetPatchContents {
+  if (urine >= 6 && urine >= semen && urine >= arousal) return 'urine';
   const hasSemen = semen >= 3.5;
   const hasArousal = arousal >= 4.5;
   if (!hasSemen && !hasArousal) return 'clean';
@@ -138,6 +144,8 @@ function synthesizeFlavor(
       return `${patch} holds both of them: pearly semen thinned through her arousal, ${feel}.`;
     case 'semenDominant':
       return `${patch} reads mostly as seed — thick semen with little of her own wetness mixed in, ${feel}.`;
+    case 'urine':
+      return `${patch} is urine, ${feel}.`;
     default:
       return 'The crotch of her undergarment is dry.';
   }
@@ -154,15 +162,22 @@ export function describeUnderwearWetness(
   const arousalScore =
     soilIntensity(cloth.arousalFluid) +
     soilIntensity(cloth.vaginalDischarge) * 0.55;
+  const urineScore = soilIntensity(cloth.urine);
 
   const wetPool =
-    cloth.semen.wet + cloth.arousalFluid.wet + cloth.vaginalDischarge.wet * 0.55;
+    cloth.semen.wet +
+    cloth.arousalFluid.wet +
+    cloth.vaginalDischarge.wet * 0.55 +
+    cloth.urine.wet;
   const dryPool =
-    cloth.semen.dry + cloth.arousalFluid.dry + cloth.vaginalDischarge.dry * 0.55;
+    cloth.semen.dry +
+    cloth.arousalFluid.dry +
+    cloth.vaginalDischarge.dry * 0.55 +
+    cloth.urine.dry;
 
-  const totalScore = Math.min(100, semenScore + arousalScore);
+  const totalScore = Math.min(100, semenScore + arousalScore + urineScore);
   const size = sizeFromScore(totalScore);
-  const contents = contentsFrom(semenScore, arousalScore);
+  const contents = contentsFrom(semenScore, arousalScore, urineScore);
   const freshness = freshnessFrom(wetPool, dryPool);
   const flavor = synthesizeFlavor(size, contents, freshness);
   const label =

@@ -7,6 +7,7 @@ import {
   clampLongTerm,
   clampShortTerm,
   defaultDirectedRelationship,
+  normalizeDirectedRelationship,
   relationshipEdgeKey,
   type DirectedRelationship,
   type LongTermRelationshipId,
@@ -20,6 +21,10 @@ import {
   hasNativeAttractionToward,
   sexualDesireSoftCap,
 } from './orientationDesire';
+import {
+  classAversion01,
+  familiarityCrystallizeBoost,
+} from './classAversion';
 
 export type RelationshipGraph = Record<string, DirectedRelationship>;
 
@@ -72,7 +77,8 @@ export function getEdge(
   toId: string
 ): DirectedRelationship | null {
   if (fromId === toId) return null;
-  return graph[relationshipEdgeKey(fromId, toId)] ?? null;
+  const edge = graph[relationshipEdgeKey(fromId, toId)];
+  return edge ? normalizeDirectedRelationship(edge) : null;
 }
 
 export function ensureEdge(
@@ -83,7 +89,8 @@ export function ensureEdge(
   if (from.id === to.id) return graph;
   const key = relationshipEdgeKey(from.id, to.id);
   if (graph[key]) {
-    const clamped = clampDesireFields(graph[key], from, to);
+    const normalized = normalizeDirectedRelationship(graph[key]);
+    const clamped = clampDesireFields(normalized, from, to);
     return clamped === graph[key] ? graph : { ...graph, [key]: clamped };
   }
   const edge = clampDesireFields(
@@ -251,7 +258,12 @@ function decayTowardZero(value: number, hours: number): number {
 }
 
 export type RelationshipUnitLookup = Readonly<
-  Record<string, Pick<DetailedUnit, 'id' | 'sex' | 'lewdStats'>>
+  Record<
+    string,
+    Pick<DetailedUnit, 'id' | 'sex' | 'lewdStats'> & {
+      socialStats?: DetailedUnit['socialStats'];
+    }
+  >
 >;
 
 /**
@@ -304,8 +316,9 @@ export function driftShortTermRelationships(
     });
   };
 
-  for (const [key, edge] of Object.entries(graph)) {
-    let changed = false;
+  for (const [key, rawEdge] of Object.entries(graph)) {
+    const edge = normalizeDirectedRelationship(rawEdge);
+    let changed = edge !== rawEdge;
     const nextSt = { ...edge.shortTerm };
     const nextLt = { ...edge.longTerm };
 
@@ -315,7 +328,7 @@ export function driftShortTermRelationships(
       fromUnit && toUnit ? sexualDesireSoftCap(fromUnit, toUnit, edge) : 0;
 
     for (const axis of SHORT_TERM_RELATIONSHIP_AXES) {
-      const from = edge.shortTerm[axis.id];
+      const from = edge.shortTerm[axis.id] ?? 0;
       const to = decayTowardZero(from, hours);
       const faded = from - to;
 
@@ -338,8 +351,21 @@ export function driftShortTermRelationships(
         if (!weight) continue;
         if (ltId === 'desire' && desireCap <= 0) continue;
 
-        const before = nextLt[ltId];
-        const delta = faded * weight * T.crystallizeGain;
+        let weightUsed = weight;
+        if (
+          axis.id === 'warmth' &&
+          ltId === 'familiarity' &&
+          fromUnit &&
+          toUnit
+        ) {
+          const boost = familiarityCrystallizeBoost(
+            classAversion01(fromUnit, toUnit)
+          );
+          if (boost !== 1) weightUsed *= boost;
+        }
+
+        const before = nextLt[ltId] ?? 0;
+        const delta = faded * weightUsed * T.crystallizeGain;
         if (Math.abs(delta) < 0.01) continue;
         let after = clampLongTerm(before + delta);
         if (ltId === 'desire') after = Math.min(after, desireCap);

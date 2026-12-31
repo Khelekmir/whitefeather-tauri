@@ -87,6 +87,7 @@ import {
   deriveSoilCues,
   launderCrotchLayers,
   launderUnderwear,
+  removeAnalPlug,
 } from './utils/lewd/fluidSoil';
 import {
   advanceEroticMemory,
@@ -125,9 +126,10 @@ import {
 import { applyOrificeOil } from './utils/lewd/actLubricantDeposit';
 import {
   clearAnalSlick,
+  clearHeldInsertable,
   ensureAnalBaselineSlick,
+  insertDurableAnalPlug,
   readOrificePlayFromEncounter,
-  seedAnalPlug,
   writeOrificePlayToEncounter,
 } from './utils/lewd/orificePlayState';
 import { ANAL_PLUG_SIZE_CLASS } from './utils/lewd/insertableSize';
@@ -455,22 +457,62 @@ function LewdLab() {
   useEffect(() => {
     const cloned = cloneHydrated(recipientId);
     if (!cloned) return;
-    const next =
+    let next =
       cloned.sex === 'F' ? ensureAnalBaselineSlick(cloned) : cloned;
-    setRecipient(next);
     let enc = createEncounterArousalState();
     if (analPlugBand !== 'off' && next.sex === 'F') {
-      enc = writeOrificePlayToEncounter(
-        enc,
-        seedAnalPlug(enc.orificePlay, {
-          sizeClass: ANAL_PLUG_SIZE_CLASS[analPlugBand],
-        })
-      );
+      const seeded = insertDurableAnalPlug(next, {
+        sizeClass: ANAL_PLUG_SIZE_CLASS[analPlugBand],
+      });
+      next = seeded.unit;
+      enc = writeOrificePlayToEncounter(enc, seeded.orificePlay);
     }
+    setRecipient(next);
     setEncounter(enc);
     setItemsById(cloneUnitItems(recipientId));
     setFantasyMemoryId('none');
-  }, [recipientId, analPlugBand]);
+    // Plug band changes while the same recipient is handled by cycleAnalPlugBand.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: reload on cast change only
+  }, [recipientId]);
+
+  const cycleAnalPlugBand = () => {
+    if (!recipient || recipient.sex !== 'F') return;
+    const order: Array<'off' | 'S' | 'M' | 'L'> = ['off', 'S', 'M', 'L'];
+    const idx = order.indexOf(analPlugBand);
+    const nextBand = order[(idx + 1) % order.length]!;
+    const posture = encounter.posture ?? 'standing';
+
+    if (analPlugBand !== 'off' && nextBand === 'off') {
+      const play = readOrificePlayFromEncounter(encounter);
+      const removed = removeAnalPlug(recipient, {
+        posture,
+        dilation01: play.anal?.dilation01,
+        stretchFatigue01: play.anal?.stretchFatigue01,
+      });
+      setRecipient(removed.unit);
+      setEncounter(
+        writeOrificePlayToEncounter(
+          encounter,
+          clearHeldInsertable(play, 'anal')
+        )
+      );
+      pushLog(removed.note);
+      setAnalPlugBand('off');
+      return;
+    }
+
+    if (nextBand !== 'off') {
+      const seeded = insertDurableAnalPlug(recipient, {
+        sizeClass: ANAL_PLUG_SIZE_CLASS[nextBand],
+      });
+      setRecipient(seeded.unit);
+      setEncounter(
+        writeOrificePlayToEncounter(encounter, seeded.orificePlay)
+      );
+      pushLog(`anal plug ${nextBand} inserted (stopper on)`);
+    }
+    setAnalPlugBand(nextBand);
+  };
 
   useEffect(() => {
     if (labMode !== 'solo' || !recipient) return;
@@ -928,8 +970,14 @@ function LewdLab() {
             );
           }
           if (result.climaxed) {
+            const intensityBit = result.orgasmIntensity
+              ? ` · intensity ${result.orgasmIntensity.label}`
+              : '';
+            const streamBit = result.climaxStreamNote
+              ? ` · ${result.climaxStreamNote}`
+              : '';
             pushLog(
-              `Solo climax · lust ${result.lustFrom.toFixed(0)}→${result.lustTo.toFixed(0)}`
+              `Solo climax · lust ${result.lustFrom.toFixed(0)}→${result.lustTo.toFixed(0)}${intensityBit}${streamBit}`
             );
           }
           await delay(stepPaceMs);
@@ -1063,12 +1111,20 @@ function LewdLab() {
           // Orgasm → orifice clench overlay (recipient body acts on penetrator).
           // Replace the phase queue; do not merge into editor channels.
           if (reactionsEnabled && result?.climaxed) {
-            const surgeBand = result.discharges.find(
-              (d) =>
-                d.fromId === recipientIdForRx &&
-                d.kind === 'femaleEjaculate' &&
-                d.surgeBand
-            )?.surgeBand;
+            const surgeBand =
+              result.discharges.find(
+                (d) =>
+                  d.fromId === recipientIdForRx &&
+                  d.kind === 'femaleSquirt' &&
+                  d.volume > 0 &&
+                  d.surgeBand
+              )?.surgeBand ??
+              result.discharges.find(
+                (d) =>
+                  d.fromId === recipientIdForRx &&
+                  d.kind === 'femaleEjaculate' &&
+                  d.surgeBand
+              )?.surgeBand;
             const plan = planOrgasmContractions(playerActive, {
               surgeBand,
               edgeAtClimax: edgeBeforeBeat,
@@ -1241,8 +1297,30 @@ function LewdLab() {
             if (result.lubricantDepositNote) {
               pushLog(`lube · ${result.lubricantDepositNote}`);
             }
+            if (result.frictionSpendNote) {
+              pushLog(`lube · ${result.frictionSpendNote}`);
+            }
           }
           if (result?.climaxed || result?.proactiveClimaxed) {
+            if (result.climaxed && (result.orgasmIntensity || result.climaxStreamNote)) {
+              pushLog(
+                `Recv climax · intensity ${result.orgasmIntensity?.label ?? '—'}${
+                  result.climaxStreamNote ? ` · ${result.climaxStreamNote}` : ''
+                }`
+              );
+            }
+            if (
+              result.proactiveClimaxed &&
+              (result.proactiveOrgasmIntensity || result.proactiveClimaxStreamNote)
+            ) {
+              pushLog(
+                `Proactive climax · intensity ${result.proactiveOrgasmIntensity?.label ?? '—'}${
+                  result.proactiveClimaxStreamNote
+                    ? ` · ${result.proactiveClimaxStreamNote}`
+                    : ''
+                }`
+              );
+            }
             const actInt = Math.max(
               0,
               ...playerActive.map((c) => getLewdAction(c.actionId)?.intimacy ?? 0)
@@ -1542,12 +1620,11 @@ function LewdLab() {
       posture,
     };
     if (analPlugBand !== 'off' && recipient?.sex === 'F') {
-      enc = writeOrificePlayToEncounter(
-        enc,
-        seedAnalPlug(enc.orificePlay, {
-          sizeClass: ANAL_PLUG_SIZE_CLASS[analPlugBand],
-        })
-      );
+      const seeded = insertDurableAnalPlug(recipient, {
+        sizeClass: ANAL_PLUG_SIZE_CLASS[analPlugBand],
+      });
+      setRecipient(seeded.unit);
+      enc = writeOrificePlayToEncounter(enc, seeded.orificePlay);
     }
     setEncounter(enc);
     setProactiveEncounter({
@@ -1738,11 +1815,7 @@ function LewdLab() {
           {labMode === 'partnered' && recipient?.sex === 'F' ? (
             <button
               type="button"
-              onClick={() =>
-                setAnalPlugBand((v) =>
-                  v === 'off' ? 'S' : v === 'S' ? 'M' : v === 'M' ? 'L' : 'off'
-                )
-              }
+              onClick={cycleAnalPlugBand}
               style={{
                 ...navBtn,
                 background:
@@ -1750,9 +1823,10 @@ function LewdLab() {
                     ? 'rgba(251,146,60,0.3)'
                     : 'transparent',
               }}
-              title="Cycle held anal plug: off → S (thumb) → M (tip) → L (avg shaft)"
+              title="Cycle durable anal plug: off → S → M → L → off (removal surges unless HK chest-down open)"
             >
               Anal plug {analPlugBand === 'off' ? 'off' : analPlugBand}
+              {recipient.lewdStats.dynamic.analPlug ? ' · in' : ''}
             </button>
           ) : null}
         </div>
@@ -2316,6 +2390,12 @@ function LewdLab() {
                       const vagina = blendOrificeSlick(
                         recipient.lewdStats.dynamic.orificeSlick?.vagina
                       );
+                      const cleavage = blendOrificeSlick(
+                        recipient.lewdStats.dynamic.orificeSlick?.cleavage
+                      );
+                      const thighGap = blendOrificeSlick(
+                        recipient.lewdStats.dynamic.orificeSlick?.thighGap
+                      );
                       const play = readOrificePlayFromEncounter(encounter);
                       const held = play.anal?.heldInsertable
                         ? ` · plug ${play.anal.heldInsertable.sizeClass}`
@@ -2338,7 +2418,7 @@ function LewdLab() {
                         groinHp.health < 0.999
                           ? ` · groin HP ${(groinHp.health * 100).toFixed(0)}%`
                           : '';
-                      return `anal slick ${(anus.wet01 * 100).toFixed(0)}% q${(anus.quality01 * 100).toFixed(0)}${held}${analTorn}${anusHpNote} · vag slick ${(vagina.wet01 * 100).toFixed(0)}% q${(vagina.quality01 * 100).toFixed(0)}${vagTorn}${groinHpNote}`;
+                      return `anal slick ${(anus.wet01 * 100).toFixed(0)}% q${(anus.quality01 * 100).toFixed(0)}${held}${analTorn}${anusHpNote} · vag slick ${(vagina.wet01 * 100).toFixed(0)}% q${(vagina.quality01 * 100).toFixed(0)}${vagTorn}${groinHpNote} · cleavage ${(cleavage.wet01 * 100).toFixed(0)}% q${(cleavage.quality01 * 100).toFixed(0)} · thighGap ${(thighGap.wet01 * 100).toFixed(0)}% q${(thighGap.quality01 * 100).toFixed(0)}`;
                     })()}
                   </p>
                   <button
@@ -2407,6 +2487,38 @@ function LewdLab() {
                       style={{ ...navBtn, fontSize: 11 }}
                     >
                       Oil vagina (refined)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!recipient) return;
+                        const r = applyOrificeOil(
+                          recipient,
+                          'cleavage',
+                          'oilRefined'
+                        );
+                        setRecipient(r.unit);
+                        pushLog(`lube · ${r.note}`);
+                      }}
+                      style={{ ...navBtn, fontSize: 11 }}
+                    >
+                      Oil cleavage (refined)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!recipient) return;
+                        const r = applyOrificeOil(
+                          recipient,
+                          'thighGap',
+                          'oilRefined'
+                        );
+                        setRecipient(r.unit);
+                        pushLog(`lube · ${r.note}`);
+                      }}
+                      style={{ ...navBtn, fontSize: 11 }}
+                    >
+                      Oil thigh gap (refined)
                     </button>
                   </div>
                 </>
@@ -2685,6 +2797,28 @@ function LewdLab() {
                               <span style={{ opacity: 0.85 }}>{w.flavor}</span>
                             </div>
                           ) : null}
+                          {cues.underwearRegions.length > 0 ? (
+                            <div style={{ marginTop: 4, opacity: 0.85, lineHeight: 1.4 }}>
+                              Panty ·{' '}
+                              {cues.underwearRegions
+                                .map((r) => {
+                                  const where =
+                                    r.region === 'rearGusset'
+                                      ? 'rear gusset'
+                                      : r.region === 'seat'
+                                        ? 'seat'
+                                        : r.region === 'crotchCoin'
+                                          ? 'coin'
+                                          : r.region === 'crotchPalm'
+                                            ? 'palm'
+                                            : r.region === 'crotchPanel'
+                                              ? 'panel'
+                                              : r.region;
+                                  return `${where} ${r.label} · ${r.rateLabel}`;
+                                })
+                                .join(' · ')}
+                            </div>
+                          ) : null}
                           {cues.legRegions.length > 0 ? (
                             <div style={{ marginTop: 4, opacity: 0.85, lineHeight: 1.4 }}>
                               Outer ·{' '}
@@ -2695,7 +2829,9 @@ function LewdLab() {
                                       ? 'seat'
                                       : r.region === 'innerThigh'
                                         ? 'inner thigh'
-                                        : 'crotch';
+                                        : r.region === 'rearGusset'
+                                          ? 'rear gusset'
+                                          : 'crotch';
                                   const rate =
                                     r.region === 'crotch'
                                       ? ''

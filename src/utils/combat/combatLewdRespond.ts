@@ -204,14 +204,26 @@ export const TOUCH_PREP_RESPOND_IMPACT_PROPOSAL: Record<
     /** Draft numbers for when approved. */
     emotion?: Partial<
       Record<
-        'fear' | 'anger' | 'embarrassment' | 'sorrow' | 'arousal' | 'surprise',
+        | 'fear'
+        | 'anger'
+        | 'embarrassment'
+        | 'sorrow'
+        | 'arousal'
+        | 'surprise'
+        | 'vulnerability'
+        | 'shock',
         number
       >
     >;
     /** Victim→aggressor ST. */
     stTowardAggressor?: Partial<
       Record<
-        'hurt' | 'suspicion' | 'warmth' | 'desireHeat' | 'irritation',
+        | 'hurt'
+        | 'suspicion'
+        | 'warmth'
+        | 'desireHeat'
+        | 'irritation'
+        | 'threat',
         number
       >
     >;
@@ -232,32 +244,52 @@ export const TOUCH_PREP_RESPOND_IMPACT_PROPOSAL: Record<
     stTowardAggressor: { hurt: 5, suspicion: 4, warmth: -2 },
   },
   fearfullyYield: {
-    emotionBlurb: 'fear +8–12, embarrassment +14–20 (shame path), sorrow +4',
-    stBlurb: 'V→A hurt +6, suspicion +4, warmth −3; desireHeat −4',
-    emotion: { fear: 10, embarrassment: 16, sorrow: 4 },
-    stTowardAggressor: { hurt: 6, suspicion: 4, warmth: -3, desireHeat: -4 },
+    emotionBlurb:
+      'fear +8–12, vulnerability +10–14, embarrassment +14–20, sorrow +4',
+    stBlurb: 'V→A hurt +6, suspicion +4, warmth −3, threat +4; desireHeat −4',
+    emotion: { fear: 10, vulnerability: 12, embarrassment: 16, sorrow: 4 },
+    stTowardAggressor: {
+      hurt: 6,
+      suspicion: 4,
+      warmth: -3,
+      desireHeat: -4,
+      threat: 4,
+    },
   },
   reluctantlyYield: {
-    emotionBlurb: 'embarrassment +10–14, sorrow +6, anger +4, arousal flat',
+    emotionBlurb:
+      'vulnerability +8–12, embarrassment +10–14, sorrow +6, anger +4',
     stBlurb:
       'V→A hurt +8, warmth −6; V→romantic partner(s) guilt +12–18, hurt +4 (stub partners)',
-    emotion: { embarrassment: 12, sorrow: 6, anger: 4 },
+    emotion: { vulnerability: 10, embarrassment: 12, sorrow: 6, anger: 4 },
     stTowardAggressor: { hurt: 8, warmth: -6 },
     stTowardPartners: { guilt: 15, hurt: 4 },
   },
   shamefullyYield: {
     emotionBlurb:
-      'embarrassment +16–22, arousal +6–10, sorrow +4 (body ahead of will)',
+      'vulnerability +12–16, embarrassment +16–22, arousal +6–10, sorrow +4',
     stBlurb:
       'V→A hurt +5, desireHeat +6, warmth −4; V→partner(s) guilt +14–20, hurt +6',
-    emotion: { embarrassment: 18, arousal: 8, sorrow: 4 },
+    emotion: {
+      vulnerability: 14,
+      embarrassment: 18,
+      arousal: 8,
+      sorrow: 4,
+    },
     stTowardAggressor: { hurt: 5, desireHeat: 6, warmth: -4 },
     stTowardPartners: { guilt: 16, hurt: 6 },
   },
   cautiousInvitation: {
-    emotionBlurb: 'arousal +8–12, embarrassment +6–10, fear −4, surprise +4',
+    emotionBlurb:
+      'arousal +8–12, vulnerability +4–8, embarrassment +6–10, fear −4',
     stBlurb: 'V→A desireHeat +10–14, warmth +6, hurt −2, suspicion −2',
-    emotion: { arousal: 10, embarrassment: 8, fear: -4, surprise: 4 },
+    emotion: {
+      arousal: 10,
+      vulnerability: 6,
+      embarrassment: 8,
+      fear: -4,
+      surprise: 4,
+    },
     stTowardAggressor: {
       desireHeat: 12,
       warmth: 6,
@@ -266,9 +298,15 @@ export const TOUCH_PREP_RESPOND_IMPACT_PROPOSAL: Record<
     },
   },
   eagerAcceptance: {
-    emotionBlurb: 'arousal +14–20, embarrassment +4–8, joy +6, fear −6',
+    emotionBlurb:
+      'arousal +14–20, vulnerability +6–10, embarrassment +4–8, fear −6',
     stBlurb: 'V→A desireHeat +16–22, warmth +10, hurt −4; suspicion −4',
-    emotion: { arousal: 16, embarrassment: 6, fear: -6 },
+    emotion: {
+      arousal: 16,
+      vulnerability: 8,
+      embarrassment: 6,
+      fear: -6,
+    },
     stTowardAggressor: {
       desireHeat: 18,
       warmth: 10,

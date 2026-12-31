@@ -111,3 +111,49 @@ export function applyAggressorGuiltOnVictimResist(input: {
     ],
   };
 }
+
+/**
+ * After a landed Hit: victim→aggressor ST threat (directed scare residual).
+ * Crystallizes toward LT fear / trust↓ on Pass Time.
+ */
+export function applyVictimThreatOnHit(input: {
+  aggressor: DetailedUnit;
+  victim: DetailedUnit;
+  hitKind: CombatLewdHitKind;
+  /** Wound fraction 0–1 when known (punch/kick path). */
+  damagePercent?: number;
+  graph: RelationshipGraph;
+}): { graph: RelationshipGraph; log: string[]; delta: number } {
+  const w = COMBAT_TUNING.combatLewd.hitWeather;
+  const fearPrimary =
+    input.hitKind === 'slap' || input.hitKind === 'backhand';
+  const dmg = input.damagePercent ?? 0;
+  const delta = fearPrimary
+    ? w.threatOnFearHit
+    : dmg >= 0.08
+      ? w.threatOnWound
+      : dmg > 0 || !fearPrimary
+        ? w.threatOnWoundLight
+        : 0;
+  if (delta <= 0) return { graph: input.graph, log: [], delta: 0 };
+  const before =
+    getEdge(input.graph, input.victim.id, input.aggressor.id)?.shortTerm
+      .threat ?? 0;
+  const graph = nudgeShortTerm(
+    input.graph,
+    input.victim,
+    input.aggressor,
+    'threat',
+    delta
+  );
+  const after =
+    getEdge(graph, input.victim.id, input.aggressor.id)?.shortTerm.threat ??
+    0;
+  return {
+    graph,
+    delta,
+    log: [
+      `[rel] ${input.victim.name}→${input.aggressor.name} ST threat ${before.toFixed(0)}→${after.toFixed(0)} (+${delta} from ${input.hitKind}).`,
+    ],
+  };
+}

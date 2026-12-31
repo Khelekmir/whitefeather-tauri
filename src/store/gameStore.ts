@@ -4,7 +4,11 @@ import { create } from 'zustand';
 import { invoke } from '@tauri-apps/api/core';
 import type { GameState } from '../types/game';
 import { SAVE_VERSION, createEmptyGameState } from '../types/game';
-import { createDefaultWorldWeather } from '../utils/world/advanceWeather';
+import { createDefaultWorldWeather, computeAmbientF } from '../utils/world/advanceWeather';
+import {
+  dayHourFromSeconds,
+  worldSecondsFromWeather,
+} from '../utils/world/worldClock';
 import type { WorldWeather } from '../types/world';
 import { migrateWeatherSky } from '../types/world';
 import { PLACEHOLDER_CHARACTERS } from '../data/placeholderCharacters';
@@ -30,6 +34,7 @@ const KNOWN_GAME_STATE_KEYS = new Set([
   'storyFlags',
   'lastAutosave',
   'worldWeather',
+  'worldSeconds',
   'extensions',
 ]);
 
@@ -102,6 +107,22 @@ export function normalizeGameState(
         ? raw.lastAutosave
         : new Date().toISOString();
 
+  const weather = normalizeWorldWeather(raw.worldWeather);
+  const hasSeconds =
+    typeof raw.worldSeconds === 'number' && Number.isFinite(raw.worldSeconds);
+  const worldSeconds = hasSeconds
+    ? Math.round(raw.worldSeconds as number)
+    : worldSecondsFromWeather(weather.dayIndex, weather.hour);
+  const view = dayHourFromSeconds(worldSeconds);
+  const worldWeather = hasSeconds
+    ? {
+        ...weather,
+        dayIndex: view.dayIndex,
+        hour: view.hour,
+        ambientF: computeAmbientF(view.hour, weather.sky, weather.wind01),
+      }
+    : weather;
+
   return {
     saveVersion: typeof raw.saveVersion === 'number' ? raw.saveVersion : 0,
     savedAt,
@@ -118,7 +139,8 @@ export function normalizeGameState(
         : {},
     lastAutosave:
       typeof raw.lastAutosave === 'string' ? raw.lastAutosave : savedAt,
-    worldWeather: normalizeWorldWeather(raw.worldWeather),
+    worldWeather,
+    worldSeconds,
     extensions: collectExtensions(raw),
   };
 }

@@ -40,6 +40,7 @@ import {
 } from './cycleBodilyState';
 import { isPostOrgasmHypersensTarget } from './encounterArousal';
 import { hormonesForUnit } from './ovulationCycle';
+import { alcoholLewdShape } from './alcoholLewdArousal';
 import { alcoholInhibitionBudgetCredit } from './bacLewdInhibition';
 import {
   bodyCommit01,
@@ -459,7 +460,10 @@ function resolveOneChannel(
     action.intimacy,
     targetBit.intimacy,
     targetBit.sensitivity,
-    { bondEase01: loverCoaxAffinity01(ctx.bond) }
+    {
+      bondEase01: loverCoaxAffinity01(ctx.bond),
+      alcoholWarmth01: alcoholLewdShape(recipient).warmth01,
+    }
   );
   // ♀ testosterone slightly eases act gates (T lane; E handles arousal gain).
   if (recipient.sex === 'F' && hormones) {

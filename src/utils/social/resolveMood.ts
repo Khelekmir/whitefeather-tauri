@@ -444,6 +444,20 @@ function applyEmotionWeatherPaint(
         add('melancholy', 0.55 * w, 'emotion sorrow→melancholy');
         add('withdrawn', 0.35 * w, 'emotion sorrow→withdrawn');
         break;
+      case 'shock':
+        add('anxious', 0.55 * w, 'emotion shock→anxious');
+        add('withdrawn', 0.4 * w, 'emotion shock→withdrawn');
+        break;
+      case 'triumph':
+        add('driven', 0.5 * w, 'emotion triumph→driven');
+        add('playful', 0.3 * w, 'emotion triumph→playful');
+        add('open', 0.2 * w, 'emotion triumph→open');
+        break;
+      case 'vulnerability':
+        add('affectionate', 0.35 * w, 'emotion vulnerability→affectionate');
+        add('anxious', 0.35 * w, 'emotion vulnerability→anxious');
+        add('withdrawn', 0.25 * w, 'emotion vulnerability→withdrawn');
+        break;
       default:
         break;
     }

@@ -7,12 +7,15 @@ export interface BondSnapshot {
   desire: number;
   familiarity: number;
   respect: number;
+  /** Standing sexual/emotional openness (LT intimacy axis). */
+  intimacy: number;
   warmth: number;
   desireHeat: number;
   hurt: number;
   irritation: number;
   suspicion: number;
   guilt: number;
+  threat: number;
 }
 
 export function bondFromEdge(edge: DirectedRelationship | null): BondSnapshot {
@@ -23,12 +26,14 @@ export function bondFromEdge(edge: DirectedRelationship | null): BondSnapshot {
       desire: 0,
       familiarity: 15,
       respect: 50,
+      intimacy: 0,
       warmth: 0,
       desireHeat: 0,
       hurt: 0,
       irritation: 0,
       suspicion: 0,
       guilt: 0,
+      threat: 0,
     };
   }
   const lt = edge.longTerm;
@@ -39,12 +44,14 @@ export function bondFromEdge(edge: DirectedRelationship | null): BondSnapshot {
     desire: lt.desire,
     familiarity: lt.familiarity,
     respect: lt.respect,
+    intimacy: lt.intimacy ?? 0,
     warmth: st.warmth,
     desireHeat: st.desireHeat,
     hurt: st.hurt,
     irritation: st.irritation,
     suspicion: st.suspicion,
     guilt: st.guilt,
+    threat: st.threat ?? 0,
   };
 }
 
@@ -95,9 +102,11 @@ export function intimacyBudgetFromBond(
     bond.affection * B.affectionWeight +
     bond.desire * B.desireWeight +
     bond.familiarity * B.familiarityWeight +
+    bond.intimacy * B.intimacyWeight +
     (bond.warmth / 100) * B.warmthBonus +
     (bond.desireHeat / 100) * B.desireHeatBonus -
     (bond.hurt / 100) * B.hurtPenalty -
+    (bond.threat / 100) * B.threatPenalty -
     (bond.irritation / 100) * B.irritationPenalty -
     (bond.suspicion / 100) * B.suspicionPenalty -
     (bond.guilt / 100) * B.guiltPenalty +

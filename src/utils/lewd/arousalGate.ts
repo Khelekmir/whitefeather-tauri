@@ -1,3 +1,4 @@
+import { alcoholNeedEaseMult } from './alcoholLewdArousal';
 import {
   arousalSoftCapForErogenous,
   erogenousRank,
@@ -12,6 +13,11 @@ export interface RequiredArousalOpts {
    * Softens needA for lovers; intimacy budget still gates permission.
    */
   bondEase01?: number;
+  /**
+   * Alcohol warmth 0–~1.25. A small ease on top of bond.
+   * Permission stays on the intimacy budget.
+   */
+  alcoholWarmth01?: number;
 }
 
 function clamp01(n: number): number {
@@ -90,6 +96,7 @@ export function requiredArousalForAct(
   let required = softCap * fraction;
 
   required *= bondArousalEaseMult(opts?.bondEase01 ?? 0);
+  required *= alcoholNeedEaseMult(opts?.alcoholWarmth01 ?? 0);
 
   // Leave room so “ok” at the ceiling isn’t instantly soft-unready on a dip.
   const sustainMax = Math.max(0, softCap - G.softSlack);
